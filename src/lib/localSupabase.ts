@@ -1,0 +1,1055 @@
+import type { Session, User } from '@supabase/supabase-js';
+import type {
+  Course,
+  Enrollment,
+  Lesson,
+  LessonOutline,
+  LessonProgress,
+  Module,
+  Profile,
+  ReleaseMode,
+} from '../types/database';
+
+const STORAGE_KEY = 'ad_emas_local_db_v1';
+const SESSION_KEY = 'ad_emas_local_session_v1';
+
+interface LocalAuthUser {
+  id: string;
+  email: string;
+  password: string;
+  banned: boolean;
+  user_metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+interface LocalDatabase {
+  users: LocalAuthUser[];
+  profiles: Profile[];
+  courses: Course[];
+  modules: Module[];
+  lessons: Lesson[];
+  enrollments: Enrollment[];
+  lesson_progress: LessonProgress[];
+}
+
+export const LOCAL_TEST_ACCOUNTS = [
+  {
+    label: 'Admin',
+    email: 'admin@ademas.com',
+    password: 'admin123',
+    description: 'Acesso total ao /admin e revisão de aulas ocultas/bloqueadas',
+  },
+  {
+    label: 'Aluno (Matriculado)',
+    email: 'aluno@ademas.com',
+    password: 'aluno123',
+    description: 'Já matriculado no Curso de Informática',
+  },
+  {
+    label: 'Aluna (Sem matrícula)',
+    email: 'maria@ademas.com',
+    password: 'aluno123',
+    description: 'Conta nova aguardando liberação de matrícula pelo Admin',
+  },
+] as const;
+
+const ADMIN_ID = '00000000-0000-4000-8000-000000000001';
+const STUDENT_ID = '00000000-0000-4000-8000-000000000002';
+const UNENROLLED_ID = '00000000-0000-4000-8000-000000000003';
+const COURSE_INFORMATICA_ID = '11111111-1111-4111-8111-111111111111';
+const MOD_1_ID = '22222222-2222-4222-8222-222222222201';
+const MOD_2_ID = '22222222-2222-4222-8222-222222222202';
+
+function uuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+const isValidUuid = (v: unknown): boolean =>
+  typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+function createInitialSeed(): LocalDatabase {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  tomorrow.setHours(19, 30, 0, 0);
+
+  return {
+    users: [
+      {
+        id: ADMIN_ID,
+        email: 'admin@ademas.com',
+        password: 'admin123',
+        banned: false,
+        user_metadata: { full_name: 'Administrador AD Emas', phone: '(83) 99999-0001' },
+        created_at: nowIso,
+      },
+      {
+        id: STUDENT_ID,
+        email: 'aluno@ademas.com',
+        password: 'aluno123',
+        banned: false,
+        user_metadata: { full_name: 'João da Silva', phone: '(83) 99999-0002' },
+        created_at: nowIso,
+      },
+      {
+        id: UNENROLLED_ID,
+        email: 'maria@ademas.com',
+        password: 'aluno123',
+        banned: false,
+        user_metadata: { full_name: 'Maria Oliveira', phone: '(83) 99999-0003' },
+        created_at: nowIso,
+      },
+    ],
+    profiles: [
+      {
+        id: ADMIN_ID,
+        full_name: 'Administrador AD Emas',
+        email: 'admin@ademas.com',
+        phone: '(83) 99999-0001',
+        role: 'admin',
+        is_active: true,
+        created_at: nowIso,
+      },
+      {
+        id: STUDENT_ID,
+        full_name: 'João da Silva',
+        email: 'aluno@ademas.com',
+        phone: '(83) 99999-0002',
+        role: 'student',
+        is_active: true,
+        created_at: nowIso,
+      },
+      {
+        id: UNENROLLED_ID,
+        full_name: 'Maria Oliveira',
+        email: 'maria@ademas.com',
+        phone: '(83) 99999-0003',
+        role: 'student',
+        is_active: true,
+        created_at: nowIso,
+      },
+    ],
+    courses: [
+      {
+        id: COURSE_INFORMATICA_ID,
+        title: 'Curso de Informática',
+        description: 'Capacitação para a comunidade com aulas práticas.',
+        instructor_name: 'Ednaldo',
+        thumbnail_url: '/assets/banner-informatica-16x9.jpg',
+        is_hidden: false,
+        created_at: nowIso,
+      },
+    ],
+    modules: [
+      {
+        id: MOD_1_ID,
+        course_id: COURSE_INFORMATICA_ID,
+        title: 'Módulo 01 — Boas-vindas e Introdução à Informática',
+        description:
+          'Apresentação do Curso de Informática com o instrutor Ednaldo, funcionamento da plataforma e primeiros passos práticos.',
+        order_index: 0,
+        is_hidden: false,
+        created_at: nowIso,
+      },
+      {
+        id: MOD_2_ID,
+        course_id: COURSE_INFORMATICA_ID,
+        title: 'Módulo 02 — Internet, Arquivos e Produtividade',
+        description: 'Organização de pastas, navegação segura na internet e ferramentas essenciais do dia a dia.',
+        order_index: 1,
+        is_hidden: false,
+        created_at: nowIso,
+      },
+    ],
+    lessons: [
+      {
+        id: '33333333-3333-4333-8333-333333333301',
+        module_id: MOD_1_ID,
+        title: 'Aula 01 — Boas-vindas e Apresentação do Curso',
+        description:
+          'Aula liberada de demonstração (15 segundos). Assista pelo menos 50% (7s) para liberar o botão "Concluir aula". Você pode editar este link para qualquer vídeo do YouTube em /admin/cursos.',
+        video_embed_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+        material_url: 'https://www.gov.br/governodigital/pt-br',
+        duration_seconds: 15,
+        start_seconds: null,
+        end_seconds: null,
+        order_index: 0,
+        release_mode: 'unlocked',
+        release_at: null,
+        created_at: nowIso,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333302',
+        module_id: MOD_1_ID,
+        title: 'Aula 02 — Prática com Recorte e Trava de Intervalo (0:03 a 0:11)',
+        description:
+          'Demonstração da trava de intervalo: o vídeo inicia em 0:03 e pausa em 0:11 (tempo útil = 8s; mínimo de 4s reproduzidos para concluir). Tente arrastar fora desse trecho para testar o bloqueio.',
+        video_embed_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+        material_url: null,
+        duration_seconds: 15,
+        start_seconds: 3,
+        end_seconds: 11,
+        order_index: 1,
+        release_mode: 'unlocked',
+        release_at: null,
+        created_at: nowIso,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333303',
+        module_id: MOD_1_ID,
+        title: 'Aula 03 — Conhecendo o Computador e Periféricos',
+        description: 'Aula configurada como bloqueada manual (release_mode = locked). Apenas o Admin consegue abrir para revisão.',
+        video_embed_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
+        material_url: null,
+        duration_seconds: 60,
+        start_seconds: null,
+        end_seconds: null,
+        order_index: 2,
+        release_mode: 'locked',
+        release_at: null,
+        created_at: nowIso,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333304',
+        module_id: MOD_1_ID,
+        title: 'Aula 04 — Área de Trabalho, Janelas e Atalhos',
+        description: 'Aula programada automaticamente para data futura (release_mode = scheduled).',
+        video_embed_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
+        material_url: null,
+        duration_seconds: 60,
+        start_seconds: null,
+        end_seconds: null,
+        order_index: 3,
+        release_mode: 'scheduled',
+        release_at: tomorrow.toISOString(),
+        created_at: nowIso,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333305',
+        module_id: MOD_2_ID,
+        title: 'Aula 01 — Criando Pastas e Organizando Documentos',
+        description: 'Primeira aula do Módulo 02 (aguardando liberação pelo instrutor).',
+        video_embed_url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4',
+        material_url: null,
+        duration_seconds: 60,
+        start_seconds: null,
+        end_seconds: null,
+        order_index: 0,
+        release_mode: 'locked',
+        release_at: null,
+        created_at: nowIso,
+      },
+    ],
+    enrollments: [
+      {
+        id: '44444444-4444-4444-8444-444444444401',
+        user_id: STUDENT_ID,
+        course_id: COURSE_INFORMATICA_ID,
+        created_at: nowIso,
+      },
+    ],
+    lesson_progress: [],
+  };
+}
+
+function readDb(): LocalDatabase {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as LocalDatabase;
+  } catch {
+    /* recreate */
+  }
+  const seed = createInitialSeed();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+  return seed;
+}
+
+function writeDb(db: LocalDatabase): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+}
+
+export function resetLocalDatabase(): void {
+  const seed = createInitialSeed();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+  localStorage.removeItem(SESSION_KEY);
+  notifyAuth('SIGNED_OUT', null);
+}
+
+/* -------------------------- AUTH ENGINE -------------------------- */
+
+type AuthListener = (event: string, session: Session | null) => void;
+const listeners = new Set<AuthListener>();
+
+function buildSession(u: LocalAuthUser): Session {
+  const user: User = {
+    id: u.id,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: u.email,
+    email_confirmed_at: u.created_at,
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: u.user_metadata,
+    identities: [{ id: u.id, user_id: u.id, identity_id: u.id, identity_data: { email: u.email }, provider: 'email' }],
+    created_at: u.created_at,
+  };
+  return {
+    access_token: `local-token-${u.id}`,
+    refresh_token: `local-refresh-${u.id}`,
+    expires_in: 86400,
+    expires_at: Math.floor(Date.now() / 1000) + 86400,
+    token_type: 'bearer',
+    user,
+  };
+}
+
+function currentUserId(): string | null {
+  return localStorage.getItem(SESSION_KEY);
+}
+
+function getCurrentSession(): Session | null {
+  const uid = currentUserId();
+  if (!uid) return null;
+  const db = readDb();
+  const u = db.users.find((x) => x.id === uid);
+  if (!u || u.banned) {
+    localStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+  return buildSession(u);
+}
+
+function notifyAuth(event: string, session: Session | null) {
+  for (const cb of listeners) {
+    try {
+      cb(event, session);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
+/* ----------------------- RLS / HELPERS ----------------------- */
+
+function isLessonReleased(mode: ReleaseMode, releaseAt: string | null): boolean {
+  if (mode === 'unlocked') return true;
+  if (mode === 'scheduled' && releaseAt) return new Date(releaseAt).getTime() <= Date.now();
+  return false;
+}
+
+function getActor(db: LocalDatabase): { uid: string | null; isAdmin: boolean } {
+  const uid = currentUserId();
+  if (!uid) return { uid: null, isAdmin: false };
+  const prof = db.profiles.find((p) => p.id === uid);
+  return { uid, isAdmin: Boolean(prof && prof.role === 'admin' && prof.is_active) };
+}
+
+function isEnrolledIn(db: LocalDatabase, uid: string | null, courseId: string): boolean {
+  if (!uid) return false;
+  return db.enrollments.some((e) => e.user_id === uid && e.course_id === courseId);
+}
+
+function canViewModule(db: LocalDatabase, uid: string | null, moduleId: string): boolean {
+  const mod = db.modules.find((m) => m.id === moduleId);
+  if (!mod || mod.is_hidden) return false;
+  const course = db.courses.find((c) => c.id === mod.course_id);
+  if (!course || course.is_hidden) return false;
+  return isEnrolledIn(db, uid, course.id);
+}
+
+type TableName = keyof Omit<LocalDatabase, 'users'>;
+
+function visibleRows(db: LocalDatabase, table: TableName): Record<string, unknown>[] {
+  const { uid, isAdmin } = getActor(db);
+  if (isAdmin) return [...(db[table] as unknown as Record<string, unknown>[])];
+
+  switch (table) {
+    case 'profiles':
+      return uid ? db.profiles.filter((p) => p.id === uid).map((p) => ({ ...p })) : [];
+    case 'courses':
+      return db.courses.filter((c) => !c.is_hidden).map((c) => ({ ...c }));
+    case 'modules':
+      return db.modules
+        .filter((m) => {
+          if (m.is_hidden) return false;
+          const c = db.courses.find((x) => x.id === m.course_id);
+          return Boolean(c && !c.is_hidden);
+        })
+        .map((m) => ({ ...m }));
+    case 'enrollments':
+      return uid ? db.enrollments.filter((e) => e.user_id === uid).map((e) => ({ ...e })) : [];
+    case 'lessons':
+      return uid
+        ? db.lessons
+            .filter((l) => canViewModule(db, uid, l.module_id) && isLessonReleased(l.release_mode, l.release_at))
+            .map((l) => ({ ...l }))
+        : [];
+    case 'lesson_progress':
+      return uid ? db.lesson_progress.filter((p) => p.user_id === uid).map((p) => ({ ...p })) : [];
+  }
+}
+
+/* ----------------------- QUERY BUILDER ----------------------- */
+
+interface PgError {
+  message: string;
+  code?: string;
+}
+
+interface QueryResult<T = unknown> {
+  data: T;
+  error: PgError | null;
+  count?: number | null;
+}
+
+type Operation = 'select' | 'insert' | 'update' | 'upsert' | 'delete';
+
+class LocalQueryBuilder implements PromiseLike<QueryResult> {
+  private table: TableName;
+  private op: Operation = 'select';
+  private selectCols = '*';
+  private countExact = false;
+  private headOnly = false;
+  private payload: unknown = null;
+  private onConflictCols: string[] = [];
+  private filters: { type: 'eq' | 'in'; col: string; val: unknown }[] = [];
+  private orders: { col: string; ascending: boolean }[] = [];
+  private limitNum: number | null = null;
+  private singleMode: 'none' | 'single' | 'maybeSingle' = 'none';
+  private returnAfterWrite = false;
+
+  constructor(table: TableName) {
+    this.table = table;
+  }
+
+  select(columns = '*', opts?: { count?: 'exact'; head?: boolean }) {
+    if (this.op !== 'select') {
+      this.returnAfterWrite = true;
+    } else {
+      this.op = 'select';
+    }
+    this.selectCols = columns;
+    if (opts?.count === 'exact') this.countExact = true;
+    if (opts?.head) this.headOnly = true;
+    return this;
+  }
+
+  insert(values: unknown) {
+    this.op = 'insert';
+    this.payload = values;
+    return this;
+  }
+
+  update(values: unknown) {
+    this.op = 'update';
+    this.payload = values;
+    return this;
+  }
+
+  upsert(values: unknown, opts?: { onConflict?: string }) {
+    this.op = 'upsert';
+    this.payload = values;
+    this.onConflictCols = opts?.onConflict ? opts.onConflict.split(',').map((s) => s.trim()) : ['id'];
+    return this;
+  }
+
+  delete() {
+    this.op = 'delete';
+    return this;
+  }
+
+  eq(col: string, val: unknown) {
+    this.filters.push({ type: 'eq', col, val });
+    return this;
+  }
+
+  in(col: string, vals: unknown[]) {
+    this.filters.push({ type: 'in', col, val: vals });
+    return this;
+  }
+
+  order(col: string, opts?: { ascending?: boolean }) {
+    this.orders.push({ col, ascending: opts?.ascending ?? true });
+    return this;
+  }
+
+  limit(n: number) {
+    this.limitNum = n;
+    return this;
+  }
+
+  maybeSingle() {
+    this.singleMode = 'maybeSingle';
+    return this;
+  }
+
+  single() {
+    this.singleMode = 'single';
+    return this;
+  }
+
+  then<TResult1 = QueryResult, TResult2 = never>(
+    onfulfilled?: ((value: QueryResult) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ): Promise<TResult1 | TResult2> {
+    return Promise.resolve().then(() => this.execute()).then(onfulfilled, onrejected);
+  }
+
+  private matchesFilters(row: Record<string, unknown>): boolean {
+    return this.filters.every((f) => {
+      if (f.type === 'eq') return row[f.col] === f.val;
+      if (f.type === 'in') return Array.isArray(f.val) && f.val.includes(row[f.col]);
+      return true;
+    });
+  }
+
+  private checkUuidFilters(): PgError | null {
+    for (const f of this.filters) {
+      if ((f.col === 'id' || f.col.endsWith('_id')) && f.type === 'eq' && !isValidUuid(f.val)) {
+        return { message: `invalid input syntax for type uuid: "${String(f.val)}"`, code: '22P02' };
+      }
+    }
+    return null;
+  }
+
+  private project(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+    const cols = this.selectCols.trim();
+    if (!cols || cols === '*') return rows;
+    const fields = cols.split(',').map((c) => c.trim());
+    return rows.map((r) => {
+      const out: Record<string, unknown> = {};
+      for (const f of fields) out[f] = r[f];
+      return out;
+    });
+  }
+
+  private finalize(rows: Record<string, unknown>[]): QueryResult {
+    let list = [...rows];
+    if (this.orders.length > 0) {
+      list.sort((a, b) => {
+        for (const o of this.orders) {
+          const av = a[o.col];
+          const bv = b[o.col];
+          if (av === bv) continue;
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          const cmp = av < bv ? -1 : 1;
+          return o.ascending ? cmp : -cmp;
+        }
+        return 0;
+      });
+    }
+    const totalCount = list.length;
+    if (this.limitNum != null) list = list.slice(0, this.limitNum);
+    list = this.project(list);
+
+    if (this.headOnly) {
+      return { data: null, error: null, count: this.countExact ? totalCount : null };
+    }
+    if (this.singleMode === 'maybeSingle') {
+      return { data: list[0] ?? null, error: null, count: this.countExact ? totalCount : null };
+    }
+    if (this.singleMode === 'single') {
+      if (!list[0]) return { data: null, error: { message: 'Registro não encontrado.', code: 'PGRST116' } };
+      return { data: list[0], error: null };
+    }
+    return { data: list, error: null, count: this.countExact ? totalCount : null };
+  }
+
+  private execute(): QueryResult {
+    const uuidErr = this.checkUuidFilters();
+    if (uuidErr) return { data: null, error: uuidErr };
+
+    const db = readDb();
+    const { uid, isAdmin } = getActor(db);
+
+    if (this.op === 'select') {
+      const rows = visibleRows(db, this.table).filter((r) => this.matchesFilters(r));
+      return this.finalize(rows);
+    }
+
+    // Escrita: valida RLS e triggers
+    if (this.op === 'insert') {
+      return this.execInsert(db, uid, isAdmin);
+    }
+    if (this.op === 'update') {
+      return this.execUpdate(db, uid, isAdmin);
+    }
+    if (this.op === 'upsert') {
+      return this.execUpsert(db, uid, isAdmin);
+    }
+    if (this.op === 'delete') {
+      return this.execDelete(db, isAdmin);
+    }
+    return { data: null, error: { message: 'Operação inválida.' } };
+  }
+
+  private validateProgressWrite(
+    db: LocalDatabase,
+    uid: string | null,
+    isAdmin: boolean,
+    next: LessonProgress,
+    old?: LessonProgress,
+  ): PgError | null {
+    if (!isAdmin) {
+      if (!uid || next.user_id !== uid) return { message: 'Acesso negado ao progresso.' };
+      const lesson = db.lessons.find((l) => l.id === next.lesson_id);
+      if (!lesson || !canViewModule(db, uid, lesson.module_id) || !isLessonReleased(lesson.release_mode, lesson.release_at)) {
+        return { message: 'Esta aula está bloqueada.' };
+      }
+      if (old) {
+        next.watched_seconds = Math.max(next.watched_seconds, old.watched_seconds);
+      }
+      if (next.completed && !old?.completed) {
+        const useful =
+          lesson.start_seconds != null && lesson.end_seconds != null && lesson.end_seconds > lesson.start_seconds
+            ? lesson.end_seconds - lesson.start_seconds
+            : (lesson.duration_seconds || 0);
+        if (next.watched_seconds < Math.floor(useful * 0.5)) {
+          return { message: 'É necessário assistir pelo menos 50% da aula para concluí-la.' };
+        }
+      }
+    }
+    next.updated_at = new Date().toISOString();
+    if (next.completed) {
+      if (!old?.completed) next.completed_at = next.completed_at ?? new Date().toISOString();
+    } else {
+      next.completed_at = null;
+    }
+    return null;
+  }
+
+  private execInsert(db: LocalDatabase, uid: string | null, isAdmin: boolean): QueryResult {
+    const items = (Array.isArray(this.payload) ? this.payload : [this.payload]) as Record<string, unknown>[];
+    const created: Record<string, unknown>[] = [];
+    const nowIso = new Date().toISOString();
+
+    if (this.table !== 'lesson_progress' && !isAdmin) {
+      return { data: null, error: { message: 'Apenas administradores podem realizar esta operação.' } };
+    }
+
+    for (const raw of items) {
+      if (this.table === 'courses') {
+        const row: Course = {
+          id: (raw.id as string) ?? uuid(),
+          title: String(raw.title ?? ''),
+          description: (raw.description as string | null) ?? null,
+          instructor_name: (raw.instructor_name as string | null) ?? null,
+          thumbnail_url: (raw.thumbnail_url as string | null) ?? null,
+          is_hidden: Boolean(raw.is_hidden ?? false),
+          created_at: nowIso,
+        };
+        db.courses.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'modules') {
+        const row: Module = {
+          id: (raw.id as string) ?? uuid(),
+          course_id: String(raw.course_id),
+          title: String(raw.title ?? ''),
+          description: (raw.description as string | null) ?? null,
+          order_index: Number(raw.order_index ?? 0),
+          is_hidden: Boolean(raw.is_hidden ?? false),
+          created_at: nowIso,
+        };
+        db.modules.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'lessons') {
+        const row: Lesson = {
+          id: (raw.id as string) ?? uuid(),
+          module_id: String(raw.module_id),
+          title: String(raw.title ?? ''),
+          description: (raw.description as string | null) ?? null,
+          video_embed_url: (raw.video_embed_url as string | null) ?? null,
+          material_url: (raw.material_url as string | null) ?? null,
+          duration_seconds: Number(raw.duration_seconds ?? 0),
+          start_seconds: raw.start_seconds != null ? Number(raw.start_seconds) : null,
+          end_seconds: raw.end_seconds != null ? Number(raw.end_seconds) : null,
+          order_index: Number(raw.order_index ?? 0),
+          release_mode: (raw.release_mode as ReleaseMode) ?? 'locked',
+          release_at: (raw.release_at as string | null) ?? null,
+          created_at: nowIso,
+        };
+        db.lessons.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'enrollments') {
+        const exists = db.enrollments.some((e) => e.user_id === raw.user_id && e.course_id === raw.course_id);
+        if (exists) return { data: null, error: { message: 'Este aluno já está matriculado neste curso.' } };
+        const row: Enrollment = {
+          id: uuid(),
+          user_id: String(raw.user_id),
+          course_id: String(raw.course_id),
+          created_at: nowIso,
+        };
+        db.enrollments.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'lesson_progress') {
+        const row: LessonProgress = {
+          id: uuid(),
+          user_id: String(raw.user_id),
+          lesson_id: String(raw.lesson_id),
+          watched_seconds: Number(raw.watched_seconds ?? 0),
+          completed: Boolean(raw.completed ?? false),
+          completed_at: (raw.completed_at as string | null) ?? null,
+          updated_at: nowIso,
+        };
+        const err = this.validateProgressWrite(db, uid, isAdmin, row);
+        if (err) return { data: null, error: err };
+        db.lesson_progress.push(row);
+        created.push({ ...row });
+      }
+    }
+
+    writeDb(db);
+    return this.returnAfterWrite ? this.finalize(created) : { data: created, error: null };
+  }
+
+  private execUpdate(db: LocalDatabase, uid: string | null, isAdmin: boolean): QueryResult {
+    const patch = this.payload as Record<string, unknown>;
+    const list = db[this.table] as unknown as Record<string, unknown>[];
+    const updated: Record<string, unknown>[] = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const current = list[i];
+      if (!this.matchesFilters(current)) continue;
+
+      if (this.table === 'profiles') {
+        if (!isAdmin) {
+          if (!uid || current.id !== uid) return { data: null, error: { message: 'Acesso negado.' } };
+          if (patch.role !== undefined && patch.role !== current.role) {
+            return { data: null, error: { message: 'Você não tem permissão para alterar o papel (role).' } };
+          }
+          if (patch.is_active !== undefined && patch.is_active !== current.is_active) {
+            return { data: null, error: { message: 'Você não tem permissão para alterar o status da conta.' } };
+          }
+        }
+        const next = { ...current, ...patch, email: isAdmin ? (patch.email ?? current.email) : current.email };
+        list[i] = next;
+        updated.push({ ...next });
+      } else if (this.table === 'lesson_progress') {
+        const oldProg = current as unknown as LessonProgress;
+        const nextProg: LessonProgress = { ...(oldProg as LessonProgress), ...(patch as Partial<LessonProgress>) };
+        const err = this.validateProgressWrite(db, uid, isAdmin, nextProg, oldProg);
+        if (err) return { data: null, error: err };
+        list[i] = nextProg as unknown as Record<string, unknown>;
+        updated.push({ ...(nextProg as unknown as Record<string, unknown>) });
+      } else {
+        if (!isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
+        const next = { ...current, ...patch };
+        list[i] = next;
+        updated.push({ ...next });
+      }
+    }
+
+    writeDb(db);
+    return this.returnAfterWrite ? this.finalize(updated) : { data: updated, error: null };
+  }
+
+  private execUpsert(db: LocalDatabase, uid: string | null, isAdmin: boolean): QueryResult {
+    const items = (Array.isArray(this.payload) ? this.payload : [this.payload]) as Record<string, unknown>[];
+    const list = db[this.table] as unknown as Record<string, unknown>[];
+    const results: Record<string, unknown>[] = [];
+
+    for (const raw of items) {
+      const existingIdx = list.findIndex((row) => this.onConflictCols.every((c) => row[c] === raw[c]));
+      if (existingIdx >= 0) {
+        if (this.table === 'lesson_progress') {
+          const oldProg = list[existingIdx] as unknown as LessonProgress;
+          const nextProg: LessonProgress = {
+            ...oldProg,
+            watched_seconds: raw.watched_seconds != null ? Number(raw.watched_seconds) : oldProg.watched_seconds,
+            completed: raw.completed != null ? Boolean(raw.completed) : oldProg.completed,
+          };
+          const err = this.validateProgressWrite(db, uid, isAdmin, nextProg, oldProg);
+          if (err) return { data: null, error: err };
+          list[existingIdx] = nextProg as unknown as Record<string, unknown>;
+          results.push({ ...(list[existingIdx] as Record<string, unknown>) });
+        } else {
+          if (!isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
+          list[existingIdx] = { ...list[existingIdx], ...raw };
+          results.push({ ...list[existingIdx] });
+        }
+      } else {
+        const sub = new LocalQueryBuilder(this.table);
+        sub.insert(raw);
+        sub.select();
+        const res = sub.execInsert(db, uid, isAdmin);
+        if (res.error) return res;
+        const arr = (res.data as Record<string, unknown>[]) ?? [];
+        results.push(...arr);
+        return this.returnAfterWrite ? this.finalize(results) : { data: results, error: null };
+      }
+    }
+
+    writeDb(db);
+    return this.returnAfterWrite ? this.finalize(results) : { data: results, error: null };
+  }
+
+  private execDelete(db: LocalDatabase, isAdmin: boolean): QueryResult {
+    if (!isAdmin) return { data: null, error: { message: 'Apenas administradores podem excluir registros.' } };
+
+    if (this.table === 'courses') {
+      const toDelete = new Set(db.courses.filter((c) => this.matchesFilters(c as unknown as Record<string, unknown>)).map((c) => c.id));
+      const modIds = new Set(db.modules.filter((m) => toDelete.has(m.course_id)).map((m) => m.id));
+      const lesIds = new Set(db.lessons.filter((l) => modIds.has(l.module_id)).map((l) => l.id));
+      db.courses = db.courses.filter((c) => !toDelete.has(c.id));
+      db.modules = db.modules.filter((m) => !modIds.has(m.id));
+      db.lessons = db.lessons.filter((l) => !lesIds.has(l.id));
+      db.enrollments = db.enrollments.filter((e) => !toDelete.has(e.course_id));
+      db.lesson_progress = db.lesson_progress.filter((p) => !lesIds.has(p.lesson_id));
+    } else if (this.table === 'modules') {
+      const modIds = new Set(db.modules.filter((m) => this.matchesFilters(m as unknown as Record<string, unknown>)).map((m) => m.id));
+      const lesIds = new Set(db.lessons.filter((l) => modIds.has(l.module_id)).map((l) => l.id));
+      db.modules = db.modules.filter((m) => !modIds.has(m.id));
+      db.lessons = db.lessons.filter((l) => !lesIds.has(l.id));
+      db.lesson_progress = db.lesson_progress.filter((p) => !lesIds.has(p.lesson_id));
+    } else if (this.table === 'lessons') {
+      const lesIds = new Set(db.lessons.filter((l) => this.matchesFilters(l as unknown as Record<string, unknown>)).map((l) => l.id));
+      db.lessons = db.lessons.filter((l) => !lesIds.has(l.id));
+      db.lesson_progress = db.lesson_progress.filter((p) => !lesIds.has(p.lesson_id));
+    } else if (this.table === 'enrollments') {
+      db.enrollments = db.enrollments.filter((e) => !this.matchesFilters(e as unknown as Record<string, unknown>));
+    } else if (this.table === 'lesson_progress') {
+      db.lesson_progress = db.lesson_progress.filter((p) => !this.matchesFilters(p as unknown as Record<string, unknown>));
+    }
+
+    writeDb(db);
+    return { data: null, error: null };
+  }
+}
+
+/* ------------------------ CLIENT ADAPTER ------------------------ */
+
+export function quickLocalLogin(email: string): void {
+  const db = readDb();
+  const u = db.users.find((x) => x.email.toLowerCase() === email.toLowerCase());
+  if (!u || u.banned) return;
+  localStorage.setItem(SESSION_KEY, u.id);
+  notifyAuth('SIGNED_IN', buildSession(u));
+}
+
+export const localSupabaseClient = {
+  auth: {
+    async getSession() {
+      return { data: { session: getCurrentSession() }, error: null };
+    },
+
+    onAuthStateChange(callback: AuthListener) {
+      listeners.add(callback);
+      return {
+        data: {
+          subscription: {
+            unsubscribe: () => {
+              listeners.delete(callback);
+            },
+          },
+        },
+      };
+    },
+
+    async signInWithPassword({ email, password }: { email: string; password: string }) {
+      const db = readDb();
+      const u = db.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
+      if (!u || u.password !== password) {
+        return { data: { user: null, session: null }, error: { message: 'Invalid login credentials' } };
+      }
+      if (u.banned) {
+        return { data: { user: null, session: null }, error: { message: 'User is banned' } };
+      }
+      localStorage.setItem(SESSION_KEY, u.id);
+      const session = buildSession(u);
+      notifyAuth('SIGNED_IN', session);
+      return { data: { user: session.user, session }, error: null };
+    },
+
+    async signUp({
+      email,
+      password,
+      options,
+    }: {
+      email: string;
+      password: string;
+      options?: { data?: Record<string, unknown> };
+    }) {
+      const db = readDb();
+      const normalized = email.trim().toLowerCase();
+      if (db.users.some((x) => x.email.toLowerCase() === normalized)) {
+        return { data: { user: null, session: null }, error: { message: 'User already registered' } };
+      }
+      if (password.length < 6) {
+        return { data: { user: null, session: null }, error: { message: 'Password should be at least 6 characters' } };
+      }
+      const id = uuid();
+      const nowIso = new Date().toISOString();
+      const meta = options?.data ?? {};
+      const newUser: LocalAuthUser = {
+        id,
+        email: normalized,
+        password,
+        banned: false,
+        user_metadata: meta,
+        created_at: nowIso,
+      };
+      // Trigger handle_new_user()
+      const newProfile: Profile = {
+        id,
+        full_name: String(meta.full_name ?? ''),
+        email: normalized,
+        phone: meta.phone ? String(meta.phone) : null,
+        role: 'student',
+        is_active: true,
+        created_at: nowIso,
+      };
+      db.users.push(newUser);
+      db.profiles.push(newProfile);
+      writeDb(db);
+
+      localStorage.setItem(SESSION_KEY, id);
+      const session = buildSession(newUser);
+      notifyAuth('SIGNED_IN', session);
+      return { data: { user: session.user, session }, error: null };
+    },
+
+    async signOut() {
+      localStorage.removeItem(SESSION_KEY);
+      notifyAuth('SIGNED_OUT', null);
+      return { error: null };
+    },
+
+    async resetPasswordForEmail(_email: string, _opts?: unknown) {
+      return { data: {}, error: null };
+    },
+
+    async updateUser(attrs: { password?: string; data?: Record<string, unknown> }) {
+      const uid = currentUserId();
+      if (!uid) return { data: { user: null }, error: { message: 'Não autenticado.' } };
+      const db = readDb();
+      const u = db.users.find((x) => x.id === uid);
+      if (!u) return { data: { user: null }, error: { message: 'Usuário não encontrado.' } };
+      if (attrs.password) {
+        if (attrs.password.length < 6) {
+          return { data: { user: null }, error: { message: 'Password should be at least 6 characters' } };
+        }
+        u.password = attrs.password;
+      }
+      if (attrs.data) {
+        u.user_metadata = { ...u.user_metadata, ...attrs.data };
+      }
+      writeDb(db);
+      const session = buildSession(u);
+      notifyAuth('USER_UPDATED', session);
+      return { data: { user: session.user }, error: null };
+    },
+  },
+
+  from(table: TableName) {
+    return new LocalQueryBuilder(table);
+  },
+
+  async rpc(fn: string, args: Record<string, unknown> = {}) {
+    const db = readDb();
+    const { uid, isAdmin } = getActor(db);
+
+    if (fn === 'get_course_lessons') {
+      const courseId = String(args.p_course_id ?? '');
+      if (!isValidUuid(courseId)) return { data: [], error: null };
+      const course = db.courses.find((c) => c.id === courseId);
+      if (!course) return { data: [], error: null };
+      if (!isAdmin && (course.is_hidden || !isEnrolledIn(db, uid, courseId))) {
+        return { data: [], error: null };
+      }
+      const mods = db.modules
+        .filter((m) => m.course_id === courseId && (isAdmin || !m.is_hidden))
+        .sort((a, b) => a.order_index - b.order_index);
+      const modOrder = new Map(mods.map((m, idx) => [m.id, idx]));
+      const outlines: LessonOutline[] = db.lessons
+        .filter((l) => modOrder.has(l.module_id))
+        .sort((a, b) => {
+          const ma = modOrder.get(a.module_id) ?? 0;
+          const mb = modOrder.get(b.module_id) ?? 0;
+          return ma !== mb ? ma - mb : a.order_index - b.order_index;
+        })
+        .map((l) => ({
+          id: l.id,
+          module_id: l.module_id,
+          title: l.title,
+          description: l.description,
+          duration_seconds: l.duration_seconds,
+          start_seconds: l.start_seconds,
+          end_seconds: l.end_seconds,
+          order_index: l.order_index,
+          release_mode: l.release_mode,
+          release_at: l.release_at,
+          is_available: isLessonReleased(l.release_mode, l.release_at),
+        }));
+      return { data: outlines, error: null };
+    }
+
+    if (fn === 'get_public_module_lesson_counts') {
+      const courseId = String(args.p_course_id ?? '');
+      if (!isValidUuid(courseId)) return { data: [], error: null };
+      const course = db.courses.find((c) => c.id === courseId);
+      if (!course || (!isAdmin && course.is_hidden)) return { data: [], error: null };
+      const mods = db.modules.filter((m) => m.course_id === courseId && (isAdmin || !m.is_hidden));
+      const counts = mods.map((m) => ({
+        module_id: m.id,
+        lessons_count: db.lessons.filter((l) => l.module_id === m.id).length,
+      }));
+      return { data: counts, error: null };
+    }
+
+    if (fn === 'admin_set_user_active') {
+      if (!isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
+      const targetId = String(args.p_user_id ?? '');
+      const active = Boolean(args.p_active);
+      if (targetId === uid) return { data: null, error: { message: 'Você não pode desativar a sua própria conta.' } };
+      const p = db.profiles.find((x) => x.id === targetId);
+      const u = db.users.find((x) => x.id === targetId);
+      if (p) p.is_active = active;
+      if (u) u.banned = !active;
+      writeDb(db);
+      return { data: null, error: null };
+    }
+
+    if (fn === 'admin_delete_user') {
+      if (!isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
+      const targetId = String(args.p_user_id ?? '');
+      if (targetId === uid) return { data: null, error: { message: 'Você não pode excluir a sua própria conta.' } };
+      db.users = db.users.filter((x) => x.id !== targetId);
+      db.profiles = db.profiles.filter((x) => x.id !== targetId);
+      db.enrollments = db.enrollments.filter((x) => x.user_id !== targetId);
+      db.lesson_progress = db.lesson_progress.filter((x) => x.user_id !== targetId);
+      writeDb(db);
+      return { data: null, error: null };
+    }
+
+    if (fn === 'delete_my_account') {
+      if (!uid) return { data: null, error: { message: 'Não autenticado.' } };
+      const myProfile = db.profiles.find((x) => x.id === uid);
+      const activeAdmins = db.profiles.filter((x) => x.role === 'admin' && x.is_active).length;
+      if (myProfile?.role === 'admin' && activeAdmins <= 1) {
+        return {
+          data: null,
+          error: {
+            message: 'Não é possível excluir o único administrador ativo da plataforma. Promova outro administrador antes.',
+          },
+        };
+      }
+      db.users = db.users.filter((x) => x.id !== uid);
+      db.profiles = db.profiles.filter((x) => x.id !== uid);
+      db.enrollments = db.enrollments.filter((x) => x.user_id !== uid);
+      db.lesson_progress = db.lesson_progress.filter((x) => x.user_id !== uid);
+      writeDb(db);
+      localStorage.removeItem(SESSION_KEY);
+      notifyAuth('SIGNED_OUT', null);
+      return { data: null, error: null };
+    }
+
+    return { data: null, error: { message: `RPC desconhecida: ${fn}` } };
+  },
+};

@@ -1,0 +1,78 @@
+/** Máscara de telefone BR: (83) 99999-9999 ou (83) 3333-4444 */
+export function maskPhone(value: string): string {
+  const d = value.replace(/\D/g, '').slice(0, 11);
+  if (d.length === 0) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+export function isValidPhone(value: string): boolean {
+  const len = value.replace(/\D/g, '').length;
+  return len === 10 || len === 11;
+}
+
+export function whatsappLink(phone: string | null): string | null {
+  if (!phone) return null;
+  const d = phone.replace(/\D/g, '');
+  if (d.length < 10) return null;
+  return `https://wa.me/55${d}`;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** DD/MM às HH:MM */
+export function formatReleaseDate(iso: string): string {
+  const d = new Date(iso);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} às ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${formatDate(iso)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** ISO → valor para <input type="datetime-local"> (horário local) */
+export function isoToLocalInput(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** valor do <input type="datetime-local"> → ISO (UTC) */
+export function localInputToIso(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** 125 → "2:05"  |  3725 → "1:02:05" */
+export function formatSeconds(total: number | null | undefined): string {
+  const s = Math.max(0, Math.floor(total ?? 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+}
+
+/** "1:02:05" | "2:05" | "125" → segundos. Retorna null se vazio/ inválido. */
+export function parseTimeInput(value: string): number | null {
+  const v = value.trim();
+  if (!v) return null;
+  if (/^\d+$/.test(v)) return parseInt(v, 10);
+  const parts = v.split(':').map((p) => p.trim());
+  if (parts.some((p) => !/^\d+$/.test(p)) || parts.length > 3) return null;
+  return parts.reduce((acc, p) => acc * 60 + parseInt(p, 10), 0);
+}
+
+export function initials(name: string | null | undefined): string {
+  if (!name) return '?';
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
+}

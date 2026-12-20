@@ -1,0 +1,1018 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  CalendarClock,
+  CheckSquare,
+  Clock,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileText,
+  Layers,
+  Lock,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Unlock,
+  UserMinus,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import type { Course, Enrollment, Lesson, LessonProgress, Module, Profile, ReleaseMode } from '../../types/database';
+import Breadcrumbs from '../../components/Breadcrumbs';
+import VideoPlayer from '../../components/VideoPlayer';
+import ProgressBar from '../../components/ProgressBar';
+import StudentProgressModal from '../../components/StudentProgressModal';
+import { HiddenBadge, ReleaseBadge } from '../../components/Badges';
+import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
+import { formatSeconds, isoToLocalInput, localInputToIso, whatsappLink } from '../../lib/format';
+import { hasClip, percent, usefulDuration } from '../../lib/progress';
+
+type Tab = 'content' | 'students';
+
+interface ModuleForm {
+  id?: string;
+  title: string;
+  description: string;
+  is_hidden: boolean;
+}
+
+interface LessonForm {
+  id?: string;
+  module_id: string;
+  title: string;
+  description: string;
+  video_embed_url: string;
+  material_url: string;
+  duration_seconds: string;
+  start_seconds: string;
+  end_seconds: string;
+  release_mode: ReleaseMode;
+  release_at_local: string;
+}
+
+const EMPTY_MODULE: ModuleForm = { title: '', description: '', is_hidden: false };
+
+function emptyLesson(moduleId: string): LessonForm {
+  return {
+    module_id: moduleId,
+    title: '',
+    description: '',
+    video_embed_url: '',
+    material_url: '',
+    duration_seconds: '0',
+    start_seconds: '',
+    end_seconds: '',
+    release_mode: 'locked',
+    release_at_local: '',
+  };
+}
+
+function parseOptionalInt(raw: string): number | null {
+  const v = raw.trim();
+  if (!v) return null;
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export default function AdminCourseDetailPage() {
+  const { courseId } = useParams();
+  const toast = useToast();
+  const confirm = useConfirm();
+
+  const [tab, setTab] = useState<Tab>('content');
+  const [course, setCourse] = useState<Course | null>(null);
+  const [modules, setModules] = useState<Module[]>([]);
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
+  const [courseProgress, setCourseProgress] = useState<LessonProgress[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Module modal
+  const [modModal, setModModal] = useState(false);
+  const [modForm, setModForm] = useState<ModuleForm>(EMPTY_MODULE);
+  const [savingMod, setSavingMod] = useState(false);
+
+  // Lesson modal
+  const [lessonModal, setLessonModal] = useState(false);
+  const [lessonForm, setLessonForm] = useState<LessonForm>(() => emptyLesson(''));
+  const [savingLesson, setSavingLesson] = useState(false);
+
+  // Enroll modal & student search
+  const [enrollModal, setEnrollModal] = useState(false);
+  const [enrollSearch, setEnrollSearch] = useState('');
+  const [enrollingId, setEnrollingId] = useState<string | null>(null);
+  const [studentFilter, setStudentFilter] = useState('');
+
+  // Progress adjustment modal
+  const [progressTarget, setProgressTarget] = useState<Profile | null>(null);
+
+  const load = useCallback(async () => {
+    if (!courseId) return;
+    setError(null);
+    try {
+      const [cRes, mRes, eRes, pRes] = await Promise.all([
+        supabase.from('courses').select('*').eq('id', courseId).maybeSingle(),
+        supabase.from('modules').select('*').eq('course_id', courseId).order('order_index').order('created_at'),
+        supabase.from('enrollments').select('*').eq('course_id', courseId).order('created_at', { ascending: false }),
+        supabase.from('profiles').select('*').order('full_name'),
+      ]);
+      if (cRes.error) throw cRes.error;
+      if (mRes.error) throw mRes.error;
+      if (eRes.error) throw eRes.error;
+      if (pRes.error) throw pRes.error;
+
+      const modRows = (mRes.data ?? []) as Module[];
+      const modIds = modRows.map((m) => m.id);
+
+      let lessonRows: Lesson[] = [];
+      if (modIds.length > 0) {
+        const { data: lData, error: lErr } = await supabase
+          .from('lessons')
+          .select('*')
+          .in('module_id', modIds)
+          .order('order_index')
+          .order('created_at');
+        if (lErr) throw lErr;
+        lessonRows = (lData ?? []) as Lesson[];
+      }
+
+      let progRows: LessonProgress[] = [];
+      if (lessonRows.length > 0) {
+        const { data: prData, error: prErr } = await supabase
+          .from('lesson_progress')
+          .select('*')
+          .in(
+            'lesson_id',
+            lessonRows.map((l) => l.id),
+          );
+        if (prErr) throw prErr;
+        progRows = (prData ?? []) as LessonProgress[];
+      }
+
+      setCourse((cRes.data as Course | null) ?? null);
+      setModules(modRows);
+      setLessons(lessonRows);
+      setEnrollments((eRes.data ?? []) as Enrollment[]);
+      setAllProfiles((pRes.data ?? []) as Profile[]);
+      setCourseProgress(progRows);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [courseId]);
+
+  useEffect(() => {
+    setLoading(true);
+    void load();
+  }, [load]);
+
+  /* ----------------------------- MÓDULOS ----------------------------- */
+
+  const openNewModule = () => {
+    setModForm(EMPTY_MODULE);
+    setModModal(true);
+  };
+
+  const openEditModule = (m: Module) => {
+    setModForm({ id: m.id, title: m.title, description: m.description ?? '', is_hidden: m.is_hidden });
+    setModModal(true);
+  };
+
+  const saveModule = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!courseId || !modForm.title.trim()) return;
+    setSavingMod(true);
+    const payload = {
+      title: modForm.title.trim(),
+      description: modForm.description.trim() || null,
+      is_hidden: modForm.is_hidden,
+    };
+
+    const { error: err } = modForm.id
+      ? await supabase.from('modules').update(payload).eq('id', modForm.id)
+      : await supabase.from('modules').insert({
+          ...payload,
+          course_id: courseId,
+          order_index: modules.length > 0 ? Math.max(...modules.map((m) => m.order_index)) + 1 : 0,
+        });
+
+    setSavingMod(false);
+    if (err) {
+      toast('error', err.message);
+      return;
+    }
+    toast('success', modForm.id ? 'Módulo atualizado!' : 'Módulo criado!');
+    setModModal(false);
+    await load();
+  };
+
+  const toggleModuleHidden = async (m: Module) => {
+    const { error: err } = await supabase.from('modules').update({ is_hidden: !m.is_hidden }).eq('id', m.id);
+    if (err) return toast('error', err.message);
+    await load();
+  };
+
+  const moveModule = async (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= modules.length) return;
+    const reordered = [...modules];
+    const [item] = reordered.splice(index, 1);
+    reordered.splice(target, 0, item);
+    setModules(reordered);
+
+    await Promise.all(reordered.map((m, idx) => supabase.from('modules').update({ order_index: idx }).eq('id', m.id)));
+    await load();
+  };
+
+  const deleteModule = async (m: Module) => {
+    const count = lessons.filter((l) => l.module_id === m.id).length;
+    const ok = await confirm({
+      title: 'Excluir módulo',
+      message: (
+        <>
+          Deseja excluir o módulo <strong>{m.title}</strong> e suas {count} aula(s)?
+        </>
+      ),
+      confirmLabel: 'Excluir módulo',
+      danger: true,
+    });
+    if (!ok) return;
+    const { error: err } = await supabase.from('modules').delete().eq('id', m.id);
+    if (err) return toast('error', err.message);
+    toast('success', 'Módulo excluído.');
+    await load();
+  };
+
+  /* ------------------------------ AULAS ------------------------------ */
+
+  const openNewLesson = (moduleId: string) => {
+    setLessonForm(emptyLesson(moduleId));
+    setLessonModal(true);
+  };
+
+  const openEditLesson = (l: Lesson) => {
+    setLessonForm({
+      id: l.id,
+      module_id: l.module_id,
+      title: l.title,
+      description: l.description ?? '',
+      video_embed_url: l.video_embed_url ?? '',
+      material_url: l.material_url ?? '',
+      duration_seconds: String(l.duration_seconds ?? 0),
+      start_seconds: l.start_seconds != null ? String(l.start_seconds) : '',
+      end_seconds: l.end_seconds != null ? String(l.end_seconds) : '',
+      release_mode: l.release_mode,
+      release_at_local: isoToLocalInput(l.release_at),
+    });
+    setLessonModal(true);
+  };
+
+  const saveLesson = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!lessonForm.title.trim()) return toast('error', 'Informe o título da aula.');
+
+    const duration = parseOptionalInt(lessonForm.duration_seconds) ?? 0;
+    const startSec = parseOptionalInt(lessonForm.start_seconds);
+    const endSec = parseOptionalInt(lessonForm.end_seconds);
+
+    if ((startSec != null && endSec == null) || (startSec == null && endSec != null)) {
+      return toast('error', 'Para usar recorte de intervalo, preencha tanto o segundo inicial quanto o final (ou deixe ambos em branco).');
+    }
+    if (startSec != null && endSec != null && endSec <= startSec) {
+      return toast('error', 'O segundo final (end_seconds) deve ser maior que o segundo inicial (start_seconds).');
+    }
+
+    let releaseAtIso: string | null = null;
+    if (lessonForm.release_mode === 'scheduled') {
+      releaseAtIso = localInputToIso(lessonForm.release_at_local);
+      if (!releaseAtIso) return toast('error', 'Escolha a data e hora de liberação programada.');
+    }
+
+    setSavingLesson(true);
+    const modLessons = lessons.filter((x) => x.module_id === lessonForm.module_id);
+    const payload = {
+      module_id: lessonForm.module_id,
+      title: lessonForm.title.trim(),
+      description: lessonForm.description.trim() || null,
+      video_embed_url: lessonForm.video_embed_url.trim() || null,
+      material_url: lessonForm.material_url.trim() || null,
+      duration_seconds: duration,
+      start_seconds: startSec,
+      end_seconds: endSec,
+      release_mode: lessonForm.release_mode,
+      release_at: releaseAtIso,
+    };
+
+    const { error: err } = lessonForm.id
+      ? await supabase.from('lessons').update(payload).eq('id', lessonForm.id)
+      : await supabase.from('lessons').insert({
+          ...payload,
+          order_index: modLessons.length > 0 ? Math.max(...modLessons.map((x) => x.order_index)) + 1 : 0,
+        });
+
+    setSavingLesson(false);
+    if (err) {
+      toast('error', err.message);
+      return;
+    }
+    toast('success', lessonForm.id ? 'Aula atualizada!' : 'Aula criada!');
+    setLessonModal(false);
+    await load();
+  };
+
+  const moveLesson = async (moduleId: string, index: number, dir: -1 | 1) => {
+    const modLessons = lessons.filter((l) => l.module_id === moduleId);
+    const target = index + dir;
+    if (target < 0 || target >= modLessons.length) return;
+    const reordered = [...modLessons];
+    const [item] = reordered.splice(index, 1);
+    reordered.splice(target, 0, item);
+
+    await Promise.all(reordered.map((l, idx) => supabase.from('lessons').update({ order_index: idx }).eq('id', l.id)));
+    await load();
+  };
+
+  const quickToggleRelease = async (l: Lesson) => {
+    const next: ReleaseMode = l.release_mode === 'unlocked' ? 'locked' : 'unlocked';
+    const { error: err } = await supabase
+      .from('lessons')
+      .update({ release_mode: next, release_at: null })
+      .eq('id', l.id);
+    if (err) return toast('error', err.message);
+    toast('success', next === 'unlocked' ? 'Aula liberada!' : 'Aula bloqueada.');
+    await load();
+  };
+
+  const deleteLesson = async (l: Lesson) => {
+    const ok = await confirm({
+      title: 'Excluir aula',
+      message: (
+        <>
+          Deseja excluir a aula <strong>{l.title}</strong>?
+        </>
+      ),
+      confirmLabel: 'Excluir aula',
+      danger: true,
+    });
+    if (!ok) return;
+    const { error: err } = await supabase.from('lessons').delete().eq('id', l.id);
+    if (err) return toast('error', err.message);
+    toast('success', 'Aula excluída.');
+    await load();
+  };
+
+  /* --------------------------- MATRÍCULAS ---------------------------- */
+
+  const profileMap = useMemo(() => new Map(allProfiles.map((p) => [p.id, p])), [allProfiles]);
+  const enrolledUserIds = useMemo(() => new Set(enrollments.map((e) => e.user_id)), [enrollments]);
+
+  const completedByUser = useMemo(() => {
+    const map = new Map<string, number>();
+    const validLessonIds = new Set(lessons.map((l) => l.id));
+    for (const p of courseProgress) {
+      if (p.completed && validLessonIds.has(p.lesson_id)) {
+        map.set(p.user_id, (map.get(p.user_id) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [courseProgress, lessons]);
+
+  const enrolledStudents = useMemo(() => {
+    const q = studentFilter.trim().toLowerCase();
+    return enrollments
+      .map((e) => {
+        const profile = profileMap.get(e.user_id);
+        if (!profile) return null;
+        const done = completedByUser.get(profile.id) ?? 0;
+        const pct = percent(done, lessons.length);
+        return { enrollment: e, profile, done, total: lessons.length, percent: pct };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .filter(({ profile }) => {
+        if (!q) return true;
+        return (
+          profile.full_name.toLowerCase().includes(q) ||
+          (profile.email ?? '').toLowerCase().includes(q) ||
+          (profile.phone ?? '').toLowerCase().includes(q)
+        );
+      });
+  }, [enrollments, profileMap, completedByUser, lessons.length, studentFilter]);
+
+  const availableToEnroll = useMemo(() => {
+    const q = enrollSearch.trim().toLowerCase();
+    return allProfiles
+      .filter((p) => !enrolledUserIds.has(p.id))
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.full_name.toLowerCase().includes(q) ||
+          (p.email ?? '').toLowerCase().includes(q) ||
+          (p.phone ?? '').toLowerCase().includes(q)
+        );
+      });
+  }, [allProfiles, enrolledUserIds, enrollSearch]);
+
+  const enrollUser = async (userId: string) => {
+    if (!courseId) return;
+    setEnrollingId(userId);
+    const { error: err } = await supabase.from('enrollments').insert({ user_id: userId, course_id: courseId });
+    setEnrollingId(null);
+    if (err) return toast('error', err.message);
+    toast('success', 'Aluno matriculado no curso!');
+    await load();
+  };
+
+  const unenrollUser = async (profile: Profile) => {
+    if (!courseId) return;
+    const ok = await confirm({
+      title: 'Remover matrícula',
+      message: (
+        <>
+          Deseja remover <strong>{profile.full_name}</strong> deste curso?
+        </>
+      ),
+      confirmLabel: 'Remover do curso',
+      danger: true,
+    });
+    if (!ok) return;
+    const { error: err } = await supabase.from('enrollments').delete().eq('course_id', courseId).eq('user_id', profile.id);
+    if (err) return toast('error', err.message);
+    toast('success', 'Matrícula removida.');
+    await load();
+  };
+
+  /* ----------------------------- RENDER ------------------------------ */
+
+  if (loading) return <PageLoader />;
+  if (error) return <Alert>{error}</Alert>;
+  if (!course) {
+    return (
+      <EmptyState icon={<BookOpen className="h-7 w-7" />} title="Curso não encontrado">
+        <Link to="/admin/cursos" className="text-sky-300 underline">
+          Voltar para Cursos
+        </Link>
+      </EmptyState>
+    );
+  }
+
+  const previewStart = parseOptionalInt(lessonForm.start_seconds);
+  const previewEnd = parseOptionalInt(lessonForm.end_seconds);
+  const previewDur = parseOptionalInt(lessonForm.duration_seconds) ?? 0;
+
+  return (
+    <div className="animate-fade-up">
+      <Breadcrumbs items={[{ label: 'Cursos', to: '/admin/cursos' }, { label: course.title }]} />
+
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{course.title}</h1>
+            {course.is_hidden && <HiddenBadge />}
+          </div>
+          <p className="mt-1 text-sm text-slate-400">
+            Instrutor: {course.instructor_name || '—'} · {modules.length} módulo(s) · {lessons.length} aula(s) · {enrollments.length}{' '}
+            inscrito(s)
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to={`/curso/${course.id}`} className="btn-secondary btn-sm">
+            <ExternalLink className="h-3.5 w-3.5" /> Página pública
+          </Link>
+          <Link to={`/app/curso/${course.id}`} className="btn-secondary btn-sm">
+            <ExternalLink className="h-3.5 w-3.5" /> Ver como aluno
+          </Link>
+        </div>
+      </div>
+
+      {/* Abas */}
+      <div className="mb-6 flex gap-2 border-b border-white/10">
+        <button
+          type="button"
+          onClick={() => setTab('content')}
+          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            tab === 'content' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <Layers className="h-4 w-4" /> Conteúdo ({modules.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('students')}
+          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            tab === 'students' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <Users className="h-4 w-4" /> Alunos Inscritos no Curso ({enrollments.length})
+        </button>
+      </div>
+
+      {tab === 'content' ? (
+        <div className="space-y-5">
+          <div className="flex justify-end">
+            <button className="btn-primary" onClick={openNewModule}>
+              <Plus className="h-4 w-4" /> Novo Módulo
+            </button>
+          </div>
+
+          {modules.length === 0 ? (
+            <EmptyState icon={<Layers className="h-7 w-7" />} title="Nenhum módulo neste curso">
+              Crie o primeiro módulo para começar a cadastrar as aulas.
+            </EmptyState>
+          ) : (
+            modules.map((m, mi) => {
+              const modLessons = lessons.filter((l) => l.module_id === m.id);
+              return (
+                <section key={m.id} className="card overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-navy-950/50 px-5 py-4">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-xs font-bold text-sky-300">
+                          Módulo {String(mi + 1).padStart(2, '0')}
+                        </span>
+                        <h2 className="font-bold">{m.title}</h2>
+                        {m.is_hidden && <HiddenBadge />}
+                      </div>
+                      {m.description && <p className="mt-1 text-xs text-slate-400">{m.description}</p>}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        className="btn-ghost btn-sm"
+                        disabled={mi === 0}
+                        onClick={() => void moveModule(mi, -1)}
+                        title="Subir módulo"
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        className="btn-ghost btn-sm"
+                        disabled={mi === modules.length - 1}
+                        onClick={() => void moveModule(mi, 1)}
+                        title="Descer módulo"
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </button>
+                      <button
+                        className="btn-secondary btn-sm"
+                        onClick={() => void toggleModuleHidden(m)}
+                        title={m.is_hidden ? 'Exibir módulo' : 'Ocultar módulo'}
+                      >
+                        {m.is_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      </button>
+                      <button className="btn-secondary btn-sm" onClick={() => openEditModule(m)}>
+                        <Pencil className="h-3.5 w-3.5" /> Editar
+                      </button>
+                      <button className="btn-danger btn-sm" onClick={() => void deleteModule(m)} title="Excluir módulo">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button className="btn-primary btn-sm" onClick={() => openNewLesson(m.id)}>
+                        <Plus className="h-3.5 w-3.5" /> Nova Aula
+                      </button>
+                    </div>
+                  </div>
+
+                  {modLessons.length === 0 ? (
+                    <p className="px-5 py-6 text-center text-sm text-slate-400">Nenhuma aula neste módulo.</p>
+                  ) : (
+                    <ul className="divide-y divide-white/10">
+                      {modLessons.map((l, li) => (
+                        <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold tabular-nums text-slate-500">
+                                {String(li + 1).padStart(2, '0')}
+                              </span>
+                              <span className="font-medium">{l.title}</span>
+                              <ReleaseBadge mode={l.release_mode} releaseAt={l.release_at} />
+                              {hasClip(l) && (
+                                <span className="badge bg-sky-500/10 text-sky-300 ring-1 ring-sky-500/25">
+                                  Recorte {formatSeconds(l.start_seconds)}–{formatSeconds(l.end_seconds)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" /> Tempo útil: {formatSeconds(usefulDuration(l))}
+                              </span>
+                              {l.material_url && (
+                                <span className="inline-flex items-center gap-1 text-sky-300">
+                                  <FileText className="h-3 w-3" /> Material anexado
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              className="btn-ghost btn-sm"
+                              disabled={li === 0}
+                              onClick={() => void moveLesson(m.id, li, -1)}
+                              title="Subir aula"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              className="btn-ghost btn-sm"
+                              disabled={li === modLessons.length - 1}
+                              onClick={() => void moveLesson(m.id, li, 1)}
+                              title="Descer aula"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              className="btn-secondary btn-sm"
+                              onClick={() => void quickToggleRelease(l)}
+                              title={l.release_mode === 'unlocked' ? 'Bloquear aula' : 'Liberar aula imediatamente'}
+                            >
+                              {l.release_mode === 'unlocked' ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                            </button>
+                            <button className="btn-secondary btn-sm" onClick={() => openEditLesson(l)}>
+                              <Pencil className="h-3.5 w-3.5" /> Editar
+                            </button>
+                            <button className="btn-danger btn-sm" onClick={() => void deleteLesson(l)} title="Excluir aula">
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })
+          )}
+        </div>
+      ) : (
+        /* ABA ALUNOS INSCRITOS NO CURSO */
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                className="input pl-10"
+                placeholder="Filtrar por nome, e-mail ou telefone…"
+                value={studentFilter}
+                onChange={(e) => setStudentFilter(e.target.value)}
+              />
+            </div>
+            <button className="btn-primary" onClick={() => setEnrollModal(true)}>
+              <UserPlus className="h-4 w-4" /> Matricular Aluno
+            </button>
+          </div>
+
+          {enrolledStudents.length === 0 ? (
+            <EmptyState icon={<Users className="h-7 w-7" />} title="Nenhum aluno matriculado encontrado">
+              Clique em <strong>Matricular Aluno</strong> para liberar este curso para os alunos cadastrados.
+            </EmptyState>
+          ) : (
+            <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="px-4 py-3">Aluno</th>
+                      <th className="px-4 py-3">Telefone / WhatsApp</th>
+                      <th className="px-4 py-3 min-w-[190px]">Progresso no curso</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    {enrolledStudents.map(({ profile, done, total, percent: pct }) => {
+                      const wa = whatsappLink(profile.phone);
+                      return (
+                        <tr key={profile.id} className="hover:bg-white/[0.02]">
+                          <td className="px-4 py-3.5">
+                            <div className="font-semibold">{profile.full_name || 'Sem nome'}</div>
+                            <div className="text-xs text-slate-400">{profile.email}</div>
+                          </td>
+                          <td className="px-4 py-3.5 text-slate-300">
+                            {profile.phone ? (
+                              wa ? (
+                                <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
+                                  {profile.phone}
+                                </a>
+                              ) : (
+                                profile.phone
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <ProgressBar size="sm" value={pct} label={`${done}/${total} aulas`} />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex justify-end gap-2">
+                              <button
+                                className="btn-secondary btn-sm"
+                                onClick={() => setProgressTarget(profile)}
+                                title="Ver e ajustar aulas concluídas"
+                              >
+                                <CheckSquare className="h-3.5 w-3.5" /> Aulas
+                              </button>
+                              <button
+                                className="btn-danger btn-sm"
+                                onClick={() => void unenrollUser(profile)}
+                                title="Remover do curso"
+                              >
+                                <UserMinus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODAL MÓDULO */}
+      <Modal
+        open={modModal}
+        onClose={() => setModModal(false)}
+        title={modForm.id ? 'Editar módulo' : 'Novo módulo'}
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setModModal(false)}>
+              Cancelar
+            </button>
+            <button type="submit" form="module-form" className="btn-primary" disabled={savingMod}>
+              {savingMod && <Spinner className="h-4 w-4 text-white" />} Salvar módulo
+            </button>
+          </>
+        }
+      >
+        <form id="module-form" onSubmit={saveModule} className="space-y-4">
+          <div>
+            <label className="label">Título do módulo *</label>
+            <input
+              className="input"
+              value={modForm.title}
+              onChange={(e) => setModForm({ ...modForm, title: e.target.value })}
+              placeholder="Ex.: Introdução à Informática"
+              required
+            />
+          </div>
+          <div>
+            <label className="label">Descrição</label>
+            <textarea
+              className="input min-h-[80px]"
+              value={modForm.description}
+              onChange={(e) => setModForm({ ...modForm, description: e.target.value })}
+              placeholder="Resumo opcional do que será aprendido neste módulo"
+            />
+          </div>
+          <Toggle
+            checked={modForm.is_hidden}
+            onChange={(v) => setModForm({ ...modForm, is_hidden: v })}
+            label="Ocultar módulo para os alunos"
+          />
+        </form>
+      </Modal>
+
+      {/* MODAL AULA (com preview do player ao vivo) */}
+      <Modal
+        open={lessonModal}
+        onClose={() => setLessonModal(false)}
+        title={lessonForm.id ? 'Editar aula' : 'Nova aula'}
+        size="xl"
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setLessonModal(false)}>
+              Cancelar
+            </button>
+            <button type="submit" form="lesson-form" className="btn-primary" disabled={savingLesson}>
+              {savingLesson && <Spinner className="h-4 w-4 text-white" />} Salvar aula
+            </button>
+          </>
+        }
+      >
+        <form id="lesson-form" onSubmit={saveLesson} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="label">Título da aula *</label>
+              <input
+                className="input"
+                value={lessonForm.title}
+                onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })}
+                placeholder="Ex.: Aula 01 — Conhecendo o Computador"
+                required
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="label">Descrição</label>
+              <textarea
+                className="input min-h-[75px]"
+                value={lessonForm.description}
+                onChange={(e) => setLessonForm({ ...lessonForm, description: e.target.value })}
+                placeholder="Conteúdo abordado e orientações para o aluno"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="label">Link de incorporação do vídeo (video_embed_url)</label>
+              <input
+                className="input"
+                value={lessonForm.video_embed_url}
+                onChange={(e) => setLessonForm({ ...lessonForm, video_embed_url: e.target.value })}
+                placeholder="https://www.youtube.com/watch?v=... ou link embed / Vimeo / .mp4"
+              />
+              <p className="mt-1 text-xs text-slate-400">
+                Aceita link do YouTube (Não Listado ou público), código &lt;iframe&gt;, Vimeo ou link direto .mp4. Teste no preview abaixo antes de salvar:
+              </p>
+              <div className="mt-3">
+                <VideoPlayer
+                  url={lessonForm.video_embed_url}
+                  startSeconds={previewStart}
+                  endSeconds={previewEnd}
+                  onDuration={(d) => {
+                    setLessonForm((prev) =>
+                      !prev.duration_seconds || prev.duration_seconds === '0'
+                        ? { ...prev, duration_seconds: String(d) }
+                        : prev,
+                    );
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="label">
+                Duração total em segundos (`duration_seconds`){' '}
+                <span className="text-xs text-sky-300">({formatSeconds(previewDur)})</span>
+              </label>
+              <input
+                type="number"
+                min={0}
+                className="input"
+                value={lessonForm.duration_seconds}
+                onChange={(e) => setLessonForm({ ...lessonForm, duration_seconds: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label">Material complementar (URL opcional)</label>
+              <input
+                className="input"
+                value={lessonForm.material_url}
+                onChange={(e) => setLessonForm({ ...lessonForm, material_url: e.target.value })}
+                placeholder="https://drive.google.com/..."
+              />
+            </div>
+
+            <div>
+              <label className="label">
+                Início do recorte (`start_seconds`, opcional){' '}
+                {previewStart != null && <span className="text-xs text-sky-300">({formatSeconds(previewStart)})</span>}
+              </label>
+              <input
+                type="number"
+                min={0}
+                className="input"
+                placeholder="Ex.: 30"
+                value={lessonForm.start_seconds}
+                onChange={(e) => setLessonForm({ ...lessonForm, start_seconds: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label">
+                Fim do recorte (`end_seconds`, opcional){' '}
+                {previewEnd != null && <span className="text-xs text-sky-300">({formatSeconds(previewEnd)})</span>}
+              </label>
+              <input
+                type="number"
+                min={0}
+                className="input"
+                placeholder="Ex.: 630"
+                value={lessonForm.end_seconds}
+                onChange={(e) => setLessonForm({ ...lessonForm, end_seconds: e.target.value })}
+              />
+            </div>
+          </div>
+
+          {/* Modo de liberação */}
+          <div className="rounded-xl border border-white/10 bg-navy-950/50 p-4">
+            <label className="label mb-2">Modo de liberação da aula</label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(
+                [
+                  { mode: 'locked', label: 'Bloqueada (manual)', icon: Lock, desc: 'Não abre para o aluno' },
+                  { mode: 'unlocked', label: 'Liberada (imediata)', icon: Unlock, desc: 'Já disponível para assistir' },
+                  { mode: 'scheduled', label: 'Programada', icon: CalendarClock, desc: 'Libera automaticamente na data' },
+                ] as const
+              ).map((opt) => {
+                const selected = lessonForm.release_mode === opt.mode;
+                return (
+                  <button
+                    key={opt.mode}
+                    type="button"
+                    onClick={() => setLessonForm({ ...lessonForm, release_mode: opt.mode })}
+                    className={`flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${
+                      selected
+                        ? 'border-sky-400 bg-sky-500/15 text-white'
+                        : 'border-white/10 bg-white/[0.02] text-slate-300 hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 text-sm font-semibold">
+                      <opt.icon className="h-4 w-4 text-sky-300" /> {opt.label}
+                    </span>
+                    <span className="mt-0.5 text-xs text-slate-400">{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {lessonForm.release_mode === 'scheduled' && (
+              <div className="mt-4">
+                <label className="label">Data e hora de liberação (`release_at`) *</label>
+                <input
+                  type="datetime-local"
+                  className="input max-w-xs"
+                  value={lessonForm.release_at_local}
+                  onChange={(e) => setLessonForm({ ...lessonForm, release_at_local: e.target.value })}
+                  required
+                />
+              </div>
+            )}
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL MATRICULAR ALUNO */}
+      <Modal
+        open={enrollModal}
+        onClose={() => setEnrollModal(false)}
+        title="Matricular aluno neste curso"
+        size="lg"
+        footer={
+          <button className="btn-secondary" onClick={() => setEnrollModal(false)}>
+            Concluir
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              className="input pl-10"
+              placeholder="Buscar usuário por nome, e-mail ou telefone…"
+              value={enrollSearch}
+              onChange={(e) => setEnrollSearch(e.target.value)}
+            />
+          </div>
+
+          {availableToEnroll.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-400">
+              Todos os usuários encontrados já estão matriculados neste curso.
+            </p>
+          ) : (
+            <ul className="max-h-96 divide-y divide-white/10 overflow-y-auto">
+              {availableToEnroll.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{p.full_name || 'Sem nome'}</p>
+                    <p className="truncate text-xs text-slate-400">
+                      {p.email} {p.phone ? `· ${p.phone}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    className="btn-primary btn-sm shrink-0"
+                    disabled={enrollingId === p.id}
+                    onClick={() => void enrollUser(p.id)}
+                  >
+                    {enrollingId === p.id ? <Spinner className="h-3.5 w-3.5 text-white" /> : <UserPlus className="h-3.5 w-3.5" />}
+                    Matricular
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Modal>
+
+      {/* MODAL AJUSTAR PROGRESSO */}
+      <StudentProgressModal
+        open={Boolean(progressTarget)}
+        onClose={() => setProgressTarget(null)}
+        student={progressTarget}
+        course={course}
+        onChanged={() => void load()}
+      />
+    </div>
+  );
+}

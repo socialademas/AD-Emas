@@ -1,0 +1,82 @@
+export type Role = 'student' | 'admin';
+export type ReleaseMode = 'locked' | 'unlocked' | 'scheduled';
+
+export interface Profile {
+  id: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  role: Role;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Course {
+  id: string;
+  title: string;
+  description: string | null;
+  instructor_name: string | null;
+  thumbnail_url: string | null;
+  is_hidden: boolean;
+  created_at: string;
+}
+
+export interface Enrollment {
+  id: string;
+  user_id: string;
+  course_id: string;
+  created_at: string;
+}
+
+export interface Module {
+  id: string;
+  course_id: string;
+  title: string;
+  description: string | null;
+  order_index: number;
+  is_hidden: boolean;
+  created_at?: string;
+}
+
+export interface Lesson {
+  id: string;
+  module_id: string;
+  title: string;
+  description: string | null;
+  video_embed_url: string | null;
+  material_url: string | null;
+  duration_seconds: number;
+  start_seconds: number | null;
+  end_seconds: number | null;
+  order_index: number;
+  release_mode: ReleaseMode;
+  release_at: string | null;
+  created_at?: string;
+}
+
+/** Linha retornada pela RPC get_course_lessons (sem link do vídeo). */
+export interface LessonOutline {
+  id: string;
+  module_id: string;
+  title: string;
+  description: string | null;
+  duration_seconds: number;
+  start_seconds: number | null;
+  end_seconds: number | null;
+  order_index: number;
+  release_mode: ReleaseMode;
+  release_at: string | null;
+  is_available: boolean;
+}
+
+export interface LessonProgress {
+  id: string;
+  user_id: string;
+  lesson_id: string;
+  watched_seconds: number;
+  completed: boolean;
+  completed_at: string | null;
+  updated_at?: string;
+}
+
+export type LessonStatus = 'completed' | 'available' | 'locked';
