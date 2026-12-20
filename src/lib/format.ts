@@ -76,3 +76,21 @@ export function initials(name: string | null | undefined): string {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
+
+/** Resolve caminhos locais '/assets/...' respeitando BASE_URL (ex.: '/AD-Emas/' no GitHub Pages). */
+export function assetUrl(path: string | null | undefined): string {
+  if (!path) return '';
+  if (/^(https?:|data:|blob:)/i.test(path)) return path;
+  const base = import.meta.env.BASE_URL || '/';
+  if (path.startsWith('/') && base !== '/' && !path.startsWith(base)) {
+    return `${base.replace(/\/$/, '')}${path}`;
+  }
+  return path;
+}
+
+/** Monta URL absoluta da rota respeitando o subdiretório do GitHub Pages. */
+export function appUrl(route: string): string {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+  const clean = route.startsWith('/') ? route : `/${route}`;
+  return `${window.location.origin}${base}${clean}`;
+}

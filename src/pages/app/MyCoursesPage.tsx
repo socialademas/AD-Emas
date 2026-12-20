@@ -9,6 +9,7 @@ import ProgressBar from '../../components/ProgressBar';
 import { HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader } from '../../components/ui';
 import { percent } from '../../lib/progress';
+import { assetUrl } from '../../lib/format';
 
 interface CourseCard extends Course {
   total: number;
@@ -94,7 +95,7 @@ export default function MyCoursesPage() {
             >
               <div className="relative aspect-video overflow-hidden bg-navy-950">
                 {c.thumbnail_url ? (
-                  <img src={c.thumbnail_url} alt={c.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+                  <img src={assetUrl(c.thumbnail_url)} alt={c.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
                 ) : (
                   <div className="grid h-full place-items-center text-sky-400/50">
                     <BookOpen className="h-12 w-12" />

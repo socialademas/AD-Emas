@@ -7,6 +7,7 @@ import Breadcrumbs from '../../components/Breadcrumbs';
 import { HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader } from '../../components/ui';
 import { lessonStatus } from '../../lib/progress';
+import { assetUrl } from '../../lib/format';
 
 export default function CoursePage() {
   const { courseId } = useParams();
@@ -51,7 +52,7 @@ export default function CoursePage() {
 
       <section className="card mb-8 overflow-hidden">
         <div className="grid gap-0 md:grid-cols-[minmax(0,360px)_1fr]">
-          {course.thumbnail_url && <img src={course.thumbnail_url} alt={course.title} className="aspect-video h-full w-full object-cover" />}
+          {course.thumbnail_url && <img src={assetUrl(course.thumbnail_url)} alt={course.title} className="aspect-video h-full w-full object-cover" />}
           <div className="flex flex-col p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               {course.is_hidden && <HiddenBadge />}

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { appUrl } from '../lib/format';
 import type { Profile } from '../types/database';
 
 interface SignUpData {
@@ -104,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           phone,
           ...(preferredCourseId ? { preferred_course_id: preferredCourseId } : {}),
         },
-        emailRedirectTo: `${window.location.origin}/login`,
+        emailRedirectTo: appUrl('/login'),
       },
     });
     if (error) throw new Error(translateAuthError(error.message));
@@ -124,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sendPasswordReset = useCallback(async (email: string) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/recuperar-senha`,
+      redirectTo: appUrl('/recuperar-senha'),
     });
     if (error) throw new Error(translateAuthError(error.message));
   }, []);

@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import type { Course } from '../../types/database';
 import { HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
+import { assetUrl } from '../../lib/format';
 
 interface CourseWithCounts extends Course {
   modulesCount: number;
@@ -183,7 +184,7 @@ export default function AdminCoursesPage() {
             <div key={c.id} className="card flex flex-col overflow-hidden">
               <div className="relative aspect-video bg-navy-950">
                 {c.thumbnail_url ? (
-                  <img src={c.thumbnail_url} alt={c.title} className="h-full w-full object-cover" />
+                  <img src={assetUrl(c.thumbnail_url)} alt={c.title} className="h-full w-full object-cover" />
                 ) : (
                   <div className="grid h-full place-items-center text-sky-400/40">
                     <BookOpen className="h-12 w-12" />
@@ -297,7 +298,7 @@ export default function AdminCoursesPage() {
           {form.thumbnail_url.trim() && (
             <div className="overflow-hidden rounded-xl border border-white/10 bg-navy-950">
               <img
-                src={form.thumbnail_url}
+                src={assetUrl(form.thumbnail_url)}
                 alt="Preview da capa"
                 className="aspect-video max-h-44 w-full object-cover"
                 onError={(e) => {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { assetUrl } from '../lib/format';
 
 interface LogoProps {
   size?: number;
@@ -32,7 +33,7 @@ export default function Logo({ size = 40, withText = true, className = '', stack
         <LogoMark size={size} />
       ) : (
         <img
-          src="/assets/logo-ad-emas.png"
+          src={assetUrl('/assets/logo-ad-emas.png')}
           alt="Logo Assembleia de Deus — Emas - PB"
           width={size}
           height={size}

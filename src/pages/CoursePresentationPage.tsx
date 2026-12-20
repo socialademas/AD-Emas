@@ -25,6 +25,7 @@ import Logo from '../components/Logo';
 import Footer from '../components/Footer';
 import { HiddenBadge } from '../components/Badges';
 import { Alert, EmptyState } from '../components/ui';
+import { assetUrl } from '../lib/format';
 
 /* =====================================================================
  * CONFIGURAÇÃO EDITÁVEL ESPECÍFICA DO CURSO DE INFORMÁTICA
@@ -309,7 +310,7 @@ export default function CoursePresentationPage() {
                 <div className="relative overflow-hidden rounded-2xl border border-sky-400/25 bg-navy-950 shadow-2xl shadow-black/50">
                   {course.thumbnail_url ? (
                     <img
-                      src={course.thumbnail_url}
+                      src={assetUrl(course.thumbnail_url)}
                       alt={`Capa oficial do curso ${course.title}`}
                       className="aspect-video w-full object-cover"
                     />
@@ -425,14 +426,14 @@ export default function CoursePresentationPage() {
                   <div className="mx-auto w-56 md:w-full">
                     <div className="overflow-hidden rounded-2xl border border-white/15 bg-navy-900 shadow-2xl shadow-black/50">
                       <img
-                        src={DADOS_EXTRAS_INFORMATICA.flyer9x16}
+                        src={assetUrl(DADOS_EXTRAS_INFORMATICA.flyer9x16)}
                         alt={`Cartaz oficial do ${course.title} — Instrutor ${course.instructor_name ?? 'Ednaldo'}`}
                         loading="lazy"
                         className="aspect-[9/16] w-full object-cover"
                       />
                     </div>
                     <a
-                      href={DADOS_EXTRAS_INFORMATICA.flyer9x16}
+                      href={assetUrl(DADOS_EXTRAS_INFORMATICA.flyer9x16)}
                       download="flyer-curso-de-informatica-ad-emas.jpg"
                       className="btn-ghost btn-sm mt-2.5 w-full text-xs text-slate-400 hover:text-sky-300"
                     >

@@ -20,6 +20,7 @@ import Logo from '../components/Logo';
 import Footer from '../components/Footer';
 import { HiddenBadge } from '../components/Badges';
 import { Alert, EmptyState } from '../components/ui';
+import { assetUrl } from '../lib/format';
 
 /* =====================================================================
  * CONFIGURAÇÃO EDITÁVEL DA HOME INSTITUCIONAL (fora da estrutura fixa)
@@ -241,7 +242,7 @@ export default function HomePage() {
                   <div className="relative aspect-video overflow-hidden bg-navy-950">
                     {course.thumbnail_url ? (
                       <img
-                        src={course.thumbnail_url}
+                        src={assetUrl(course.thumbnail_url)}
                         alt={`Capa do ${course.title}`}
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                       />
