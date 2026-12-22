@@ -133,6 +133,7 @@ function createInitialSeed(): LocalDatabase {
         phone: '(83) 99999-0003',
         role: 'student',
         is_active: true,
+        preferred_course_id: COURSE_INFORMATICA_ID,
         created_at: nowIso,
       },
     ],
@@ -896,6 +897,8 @@ export const localSupabaseClient = {
         created_at: nowIso,
       };
       // Trigger handle_new_user()
+      const prefRaw = meta.preferred_course_id ? String(meta.preferred_course_id) : null;
+      const validPref = prefRaw && db.courses.some((c) => c.id === prefRaw) ? prefRaw : null;
       const newProfile: Profile = {
         id,
         full_name: String(meta.full_name ?? ''),
@@ -903,6 +906,7 @@ export const localSupabaseClient = {
         phone: meta.phone ? String(meta.phone) : null,
         role: 'student',
         is_active: true,
+        preferred_course_id: validPref,
         created_at: nowIso,
       };
       db.users.push(newUser);

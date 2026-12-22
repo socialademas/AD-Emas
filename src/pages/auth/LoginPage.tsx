@@ -41,7 +41,7 @@ export default function LoginPage() {
         <Alert type="warning" className="mb-4">
           Sua conta está autenticada, mas o perfil não foi encontrado (o banco de dados pode não estar configurado ou a conta foi
           desativada).{' '}
-          <button className="font-semibold underline" onClick={() => void signOut()}>
+          <button type="button" className="font-semibold underline" onClick={() => void signOut()}>
             Sair
           </button>
         </Alert>
@@ -102,7 +102,7 @@ export default function LoginPage() {
             <label className="label" htmlFor="password">
               Senha
             </label>
-            <Link to="/recuperar-senha" className="mb-1.5 text-xs font-medium text-sky-300 hover:text-sky-200">
+            <Link to="/recuperar-senha" className="mb-1 inline-flex items-center py-1 text-xs font-medium text-sky-300 hover:text-sky-200">
               Esqueci minha senha
             </Link>
           </div>
@@ -119,7 +119,7 @@ export default function LoginPage() {
             />
             <button
               type="button"
-              className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-white"
+              className="absolute inset-y-0 right-0 grid w-11 place-items-center text-slate-300 hover:text-white"
               onClick={() => setShow((s) => !s)}
               aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}
             >
@@ -128,7 +128,7 @@ export default function LoginPage() {
           </div>
         </div>
         <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
-          {loading ? <Spinner className="h-4 w-4 text-white" /> : <LogIn className="h-4 w-4" />}
+          {loading ? <Spinner className="h-4 w-4 text-current" /> : <LogIn className="h-4 w-4" />}
           Entrar
         </button>
       </form>

@@ -14,8 +14,10 @@ import {
   Layers,
   Lock,
   Pencil,
+  PlaySquare,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Unlock,
   UserMinus,
@@ -99,6 +101,7 @@ export default function AdminCourseDetailPage() {
   const [modModal, setModModal] = useState(false);
   const [modForm, setModForm] = useState<ModuleForm>(EMPTY_MODULE);
   const [savingMod, setSavingMod] = useState(false);
+  const [seedingStarter, setSeedingStarter] = useState(false);
 
   // Lesson modal
   const [lessonModal, setLessonModal] = useState(false);
@@ -252,6 +255,61 @@ export default function AdminCourseDetailPage() {
     await load();
   };
 
+  const createStarterStructure = async () => {
+    if (!courseId || !course) return;
+    setSeedingStarter(true);
+    try {
+      const { data: createdMod, error: mErr } = await supabase
+        .from('modules')
+        .insert({
+          course_id: courseId,
+          title: 'Módulo 01 — Boas-vindas e Introdução',
+          description: `Apresentação do ${course.title}, orientações gerais e primeiros passos práticos.`,
+          order_index: 0,
+          is_hidden: false,
+        })
+        .select()
+        .single();
+      if (mErr) throw mErr;
+      const modRow = createdMod as Module;
+      const { error: lErr } = await supabase.from('lessons').insert([
+        {
+          module_id: modRow.id,
+          title: 'Aula 01 — Boas-vindas e Apresentação do Curso',
+          description: 'Aula inicial liberada para apresentação. Edite para adicionar o link do vídeo.',
+          video_embed_url: null,
+          material_url: null,
+          duration_seconds: 300,
+          start_seconds: null,
+          end_seconds: null,
+          order_index: 0,
+          release_mode: 'unlocked',
+          release_at: null,
+        },
+        {
+          module_id: modRow.id,
+          title: 'Aula 02 — Primeiros Passos na Prática',
+          description: 'Aula de exemplo inicialmente bloqueada até a liberação pelo instrutor.',
+          video_embed_url: null,
+          material_url: null,
+          duration_seconds: 600,
+          start_seconds: null,
+          end_seconds: null,
+          order_index: 1,
+          release_mode: 'locked',
+          release_at: null,
+        },
+      ]);
+      if (lErr) throw lErr;
+      toast('success', 'Estrutura inicial criada! Edite as aulas para inserir os vídeos.');
+      await load();
+    } catch (e) {
+      toast('error', (e as Error).message);
+    } finally {
+      setSeedingStarter(false);
+    }
+  };
+
   /* ------------------------------ AULAS ------------------------------ */
 
   const openNewLesson = (moduleId: string) => {
@@ -288,7 +346,11 @@ export default function AdminCourseDetailPage() {
       return toast('error', 'Para usar recorte de intervalo, preencha tanto o segundo inicial quanto o final (ou deixe ambos em branco).');
     }
     if (startSec != null && endSec != null && endSec <= startSec) {
-      return toast('error', 'O segundo final (end_seconds) deve ser maior que o segundo inicial (start_seconds).');
+      return toast('error', 'O segundo final deve ser maior que o segundo inicial.');
+    }
+    const hasClipRange = startSec != null && endSec != null && endSec > startSec;
+    if (lessonForm.video_embed_url.trim() && !hasClipRange && duration <= 0) {
+      return toast('error', 'Informe a duração total da aula em segundos (ou aguarde o player detectar automaticamente).');
     }
 
     let releaseAtIso: string | null = null;
@@ -518,14 +580,23 @@ export default function AdminCourseDetailPage() {
       {tab === 'content' ? (
         <div className="space-y-5">
           <div className="flex justify-end">
-            <button className="btn-primary" onClick={openNewModule}>
+            <button type="button" className="btn-primary" onClick={openNewModule}>
               <Plus className="h-4 w-4" /> Novo Módulo
             </button>
           </div>
 
           {modules.length === 0 ? (
             <EmptyState icon={<Layers className="h-7 w-7" />} title="Nenhum módulo neste curso">
-              Crie o primeiro módulo para começar a cadastrar as aulas.
+              <p>Crie o primeiro módulo manualmente ou gere uma estrutura inicial de boas-vindas editável.</p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <button type="button" className="btn-secondary" onClick={() => void createStarterStructure()} disabled={seedingStarter}>
+                  {seedingStarter ? <Spinner className="h-4 w-4" /> : <Sparkles className="h-4 w-4 text-sky-300" />}
+                  Criar módulo inicial de exemplo
+                </button>
+                <button type="button" className="btn-primary" onClick={openNewModule}>
+                  <Plus className="h-4 w-4" /> Novo Módulo
+                </button>
+              </div>
             </EmptyState>
           ) : (
             modules.map((m, mi) => {
@@ -544,37 +615,49 @@ export default function AdminCourseDetailPage() {
                       {m.description && <p className="mt-1 text-xs text-slate-400">{m.description}</p>}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
+                        type="button"
                         className="btn-ghost btn-sm"
                         disabled={mi === 0}
                         onClick={() => void moveModule(mi, -1)}
+                        aria-label={`Subir módulo ${m.title}`}
                         title="Subir módulo"
                       >
                         <ArrowUp className="h-4 w-4" />
                       </button>
                       <button
+                        type="button"
                         className="btn-ghost btn-sm"
                         disabled={mi === modules.length - 1}
                         onClick={() => void moveModule(mi, 1)}
+                        aria-label={`Descer módulo ${m.title}`}
                         title="Descer módulo"
                       >
                         <ArrowDown className="h-4 w-4" />
                       </button>
                       <button
+                        type="button"
                         className="btn-secondary btn-sm"
                         onClick={() => void toggleModuleHidden(m)}
+                        aria-label={m.is_hidden ? `Exibir módulo ${m.title}` : `Ocultar módulo ${m.title}`}
                         title={m.is_hidden ? 'Exibir módulo' : 'Ocultar módulo'}
                       >
                         {m.is_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                       </button>
-                      <button className="btn-secondary btn-sm" onClick={() => openEditModule(m)}>
+                      <button type="button" className="btn-secondary btn-sm" onClick={() => openEditModule(m)}>
                         <Pencil className="h-3.5 w-3.5" /> Editar
                       </button>
-                      <button className="btn-danger btn-sm" onClick={() => void deleteModule(m)} title="Excluir módulo">
+                      <button
+                        type="button"
+                        className="btn-danger btn-sm"
+                        onClick={() => void deleteModule(m)}
+                        aria-label={`Excluir módulo ${m.title}`}
+                        title="Excluir módulo"
+                      >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
-                      <button className="btn-primary btn-sm" onClick={() => openNewLesson(m.id)}>
+                      <button type="button" className="btn-primary btn-sm" onClick={() => openNewLesson(m.id)}>
                         <Plus className="h-3.5 w-3.5" /> Nova Aula
                       </button>
                     </div>
@@ -611,34 +694,46 @@ export default function AdminCourseDetailPage() {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
+                              type="button"
                               className="btn-ghost btn-sm"
                               disabled={li === 0}
                               onClick={() => void moveLesson(m.id, li, -1)}
+                              aria-label={`Subir aula ${l.title}`}
                               title="Subir aula"
                             >
                               <ArrowUp className="h-3.5 w-3.5" />
                             </button>
                             <button
+                              type="button"
                               className="btn-ghost btn-sm"
                               disabled={li === modLessons.length - 1}
                               onClick={() => void moveLesson(m.id, li, 1)}
+                              aria-label={`Descer aula ${l.title}`}
                               title="Descer aula"
                             >
                               <ArrowDown className="h-3.5 w-3.5" />
                             </button>
                             <button
+                              type="button"
                               className="btn-secondary btn-sm"
                               onClick={() => void quickToggleRelease(l)}
+                              aria-label={l.release_mode === 'unlocked' ? `Bloquear aula ${l.title}` : `Liberar aula ${l.title}`}
                               title={l.release_mode === 'unlocked' ? 'Bloquear aula' : 'Liberar aula imediatamente'}
                             >
                               {l.release_mode === 'unlocked' ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
                             </button>
-                            <button className="btn-secondary btn-sm" onClick={() => openEditLesson(l)}>
+                            <button type="button" className="btn-secondary btn-sm" onClick={() => openEditLesson(l)}>
                               <Pencil className="h-3.5 w-3.5" /> Editar
                             </button>
-                            <button className="btn-danger btn-sm" onClick={() => void deleteLesson(l)} title="Excluir aula">
+                            <button
+                              type="button"
+                              className="btn-danger btn-sm"
+                              onClick={() => void deleteLesson(l)}
+                              aria-label={`Excluir aula ${l.title}`}
+                              title="Excluir aula"
+                            >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
@@ -656,15 +751,16 @@ export default function AdminCourseDetailPage() {
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[240px] max-w-md">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 className="input pl-10"
+                aria-label="Filtrar alunos matriculados neste curso"
                 placeholder="Filtrar por nome, e-mail ou telefone…"
                 value={studentFilter}
                 onChange={(e) => setStudentFilter(e.target.value)}
               />
             </div>
-            <button className="btn-primary" onClick={() => setEnrollModal(true)}>
+            <button type="button" className="btn-primary" onClick={() => setEnrollModal(true)}>
               <UserPlus className="h-4 w-4" /> Matricular Aluno
             </button>
           </div>
@@ -674,67 +770,113 @@ export default function AdminCourseDetailPage() {
               Clique em <strong>Matricular Aluno</strong> para liberar este curso para os alunos cadastrados.
             </EmptyState>
           ) : (
-            <div className="card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3">Aluno</th>
-                      <th className="px-4 py-3">Telefone / WhatsApp</th>
-                      <th className="px-4 py-3 min-w-[190px]">Progresso no curso</th>
-                      <th className="px-4 py-3 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10">
-                    {enrolledStudents.map(({ profile, done, total, percent: pct }) => {
-                      const wa = whatsappLink(profile.phone);
-                      return (
-                        <tr key={profile.id} className="hover:bg-white/[0.02]">
-                          <td className="px-4 py-3.5">
-                            <div className="font-semibold">{profile.full_name || 'Sem nome'}</div>
-                            <div className="text-xs text-slate-400">{profile.email}</div>
-                          </td>
-                          <td className="px-4 py-3.5 text-slate-300">
-                            {profile.phone ? (
-                              wa ? (
-                                <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
-                                  {profile.phone}
-                                </a>
-                              ) : (
-                                profile.phone
-                              )
+            <>
+              {/* Mobile: Cards responsivos */}
+              <div className="space-y-3 md:hidden">
+                {enrolledStudents.map(({ profile, done, total, percent: pct }) => {
+                  const wa = whatsappLink(profile.phone);
+                  return (
+                    <div key={profile.id} className="card space-y-3 p-4">
+                      <div>
+                        <p className="font-semibold">{profile.full_name || 'Sem nome'}</p>
+                        <p className="truncate text-xs text-slate-400">{profile.email}</p>
+                        {profile.phone && (
+                          <p className="mt-1 text-xs">
+                            {wa ? (
+                              <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
+                                {profile.phone}
+                              </a>
                             ) : (
-                              '—'
+                              <span className="text-slate-300">{profile.phone}</span>
                             )}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <ProgressBar size="sm" value={pct} label={`${done}/${total} aulas`} />
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <div className="flex justify-end gap-2">
-                              <button
-                                className="btn-secondary btn-sm"
-                                onClick={() => setProgressTarget(profile)}
-                                title="Ver e ajustar aulas concluídas"
-                              >
-                                <CheckSquare className="h-3.5 w-3.5" /> Aulas
-                              </button>
-                              <button
-                                className="btn-danger btn-sm"
-                                onClick={() => void unenrollUser(profile)}
-                                title="Remover do curso"
-                              >
-                                <UserMinus className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          </p>
+                        )}
+                      </div>
+                      <ProgressBar size="sm" value={pct} label={`${done}/${total} aulas concluídas`} />
+                      <div className="flex gap-2 pt-1">
+                        <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => setProgressTarget(profile)}>
+                          <CheckSquare className="h-3.5 w-3.5" /> Ajustar aulas
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger btn-sm"
+                          onClick={() => void unenrollUser(profile)}
+                          aria-label={`Remover ${profile.full_name} do curso`}
+                        >
+                          <UserMinus className="h-3.5 w-3.5" /> Remover
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
+
+              {/* Tablet e Desktop: Tabela */}
+              <div className="card hidden overflow-hidden md:block">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
+                      <tr>
+                        <th className="px-4 py-3">Aluno</th>
+                        <th className="px-4 py-3">Telefone / WhatsApp</th>
+                        <th className="px-4 py-3 min-w-[190px]">Progresso no curso</th>
+                        <th className="px-4 py-3 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {enrolledStudents.map(({ profile, done, total, percent: pct }) => {
+                        const wa = whatsappLink(profile.phone);
+                        return (
+                          <tr key={profile.id} className="hover:bg-white/[0.02]">
+                            <td className="px-4 py-3.5">
+                              <div className="font-semibold">{profile.full_name || 'Sem nome'}</div>
+                              <div className="text-xs text-slate-400">{profile.email}</div>
+                            </td>
+                            <td className="px-4 py-3.5 text-slate-300">
+                              {profile.phone ? (
+                                wa ? (
+                                  <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
+                                    {profile.phone}
+                                  </a>
+                                ) : (
+                                  profile.phone
+                                )
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <ProgressBar size="sm" value={pct} label={`${done}/${total} aulas`} />
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-sm"
+                                  onClick={() => setProgressTarget(profile)}
+                                  title="Ver e ajustar aulas concluídas"
+                                >
+                                  <CheckSquare className="h-3.5 w-3.5" /> Aulas
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-danger btn-sm"
+                                  onClick={() => void unenrollUser(profile)}
+                                  aria-label={`Remover ${profile.full_name} do curso`}
+                                  title="Remover do curso"
+                                >
+                                  <UserMinus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -750,15 +892,18 @@ export default function AdminCourseDetailPage() {
               Cancelar
             </button>
             <button type="submit" form="module-form" className="btn-primary" disabled={savingMod}>
-              {savingMod && <Spinner className="h-4 w-4 text-white" />} Salvar módulo
+              {savingMod && <Spinner className="h-4 w-4 text-current" />} Salvar módulo
             </button>
           </>
         }
       >
         <form id="module-form" onSubmit={saveModule} className="space-y-4">
           <div>
-            <label className="label">Título do módulo *</label>
+            <label className="label" htmlFor="module-title">
+              Título do módulo *
+            </label>
             <input
+              id="module-title"
               className="input"
               value={modForm.title}
               onChange={(e) => setModForm({ ...modForm, title: e.target.value })}
@@ -767,8 +912,11 @@ export default function AdminCourseDetailPage() {
             />
           </div>
           <div>
-            <label className="label">Descrição</label>
+            <label className="label" htmlFor="module-description">
+              Descrição
+            </label>
             <textarea
+              id="module-description"
               className="input min-h-[80px]"
               value={modForm.description}
               onChange={(e) => setModForm({ ...modForm, description: e.target.value })}
@@ -795,7 +943,7 @@ export default function AdminCourseDetailPage() {
               Cancelar
             </button>
             <button type="submit" form="lesson-form" className="btn-primary" disabled={savingLesson}>
-              {savingLesson && <Spinner className="h-4 w-4 text-white" />} Salvar aula
+              {savingLesson && <Spinner className="h-4 w-4 text-current" />} Salvar aula
             </button>
           </>
         }
@@ -803,8 +951,11 @@ export default function AdminCourseDetailPage() {
         <form id="lesson-form" onSubmit={saveLesson} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="label">Título da aula *</label>
+              <label className="label" htmlFor="lesson-title">
+                Título da aula *
+              </label>
               <input
+                id="lesson-title"
                 className="input"
                 value={lessonForm.title}
                 onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })}
@@ -814,8 +965,11 @@ export default function AdminCourseDetailPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="label">Descrição</label>
+              <label className="label" htmlFor="lesson-description">
+                Descrição
+              </label>
               <textarea
+                id="lesson-description"
                 className="input min-h-[75px]"
                 value={lessonForm.description}
                 onChange={(e) => setLessonForm({ ...lessonForm, description: e.target.value })}
@@ -824,38 +978,49 @@ export default function AdminCourseDetailPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="label">Link de incorporação do vídeo (video_embed_url)</label>
+              <label className="label" htmlFor="lesson-video-url">
+                Link de incorporação do vídeo
+              </label>
               <input
+                id="lesson-video-url"
                 className="input"
                 value={lessonForm.video_embed_url}
                 onChange={(e) => setLessonForm({ ...lessonForm, video_embed_url: e.target.value })}
                 placeholder="https://www.youtube.com/watch?v=... ou link embed / Vimeo / .mp4"
               />
               <p className="mt-1 text-xs text-slate-400">
-                Aceita link do YouTube (Não Listado ou público), código &lt;iframe&gt;, Vimeo ou link direto .mp4. Teste no preview abaixo antes de salvar:
+                Aceita link do YouTube (Não Listado ou público), código &lt;iframe&gt;, Vimeo ou link direto .mp4.
               </p>
               <div className="mt-3">
-                <VideoPlayer
-                  url={lessonForm.video_embed_url}
-                  startSeconds={previewStart}
-                  endSeconds={previewEnd}
-                  onDuration={(d) => {
-                    setLessonForm((prev) =>
-                      !prev.duration_seconds || prev.duration_seconds === '0'
-                        ? { ...prev, duration_seconds: String(d) }
-                        : prev,
-                    );
-                  }}
-                />
+                {lessonForm.video_embed_url.trim() ? (
+                  <VideoPlayer
+                    url={lessonForm.video_embed_url}
+                    startSeconds={previewStart}
+                    endSeconds={previewEnd}
+                    onDuration={(d) => {
+                      setLessonForm((prev) =>
+                        !prev.duration_seconds || prev.duration_seconds === '0'
+                          ? { ...prev, duration_seconds: String(d) }
+                          : prev,
+                      );
+                    }}
+                  />
+                ) : (
+                  <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-navy-950/60 px-4 py-4 text-xs text-slate-400">
+                    <PlaySquare className="h-4 w-4 text-sky-400" />
+                    Cole o link do vídeo acima para testar o preview antes de salvar.
+                  </div>
+                )}
               </div>
             </div>
 
             <div>
-              <label className="label">
-                Duração total em segundos (`duration_seconds`){' '}
+              <label className="label" htmlFor="lesson-duration">
+                Duração total (em segundos){' '}
                 <span className="text-xs text-sky-300">({formatSeconds(previewDur)})</span>
               </label>
               <input
+                id="lesson-duration"
                 type="number"
                 min={0}
                 className="input"
@@ -865,8 +1030,11 @@ export default function AdminCourseDetailPage() {
             </div>
 
             <div>
-              <label className="label">Material complementar (URL opcional)</label>
+              <label className="label" htmlFor="lesson-material">
+                Material complementar (URL opcional)
+              </label>
               <input
+                id="lesson-material"
                 className="input"
                 value={lessonForm.material_url}
                 onChange={(e) => setLessonForm({ ...lessonForm, material_url: e.target.value })}
@@ -875,11 +1043,12 @@ export default function AdminCourseDetailPage() {
             </div>
 
             <div>
-              <label className="label">
-                Início do recorte (`start_seconds`, opcional){' '}
+              <label className="label" htmlFor="lesson-start">
+                Início do trecho (opcional, em segundos){' '}
                 {previewStart != null && <span className="text-xs text-sky-300">({formatSeconds(previewStart)})</span>}
               </label>
               <input
+                id="lesson-start"
                 type="number"
                 min={0}
                 className="input"
@@ -890,11 +1059,12 @@ export default function AdminCourseDetailPage() {
             </div>
 
             <div>
-              <label className="label">
-                Fim do recorte (`end_seconds`, opcional){' '}
+              <label className="label" htmlFor="lesson-end">
+                Fim do trecho (opcional, em segundos){' '}
                 {previewEnd != null && <span className="text-xs text-sky-300">({formatSeconds(previewEnd)})</span>}
               </label>
               <input
+                id="lesson-end"
                 type="number"
                 min={0}
                 className="input"
@@ -907,7 +1077,7 @@ export default function AdminCourseDetailPage() {
 
           {/* Modo de liberação */}
           <div className="rounded-xl border border-white/10 bg-navy-950/50 p-4">
-            <label className="label mb-2">Modo de liberação da aula</label>
+            <span className="label mb-2">Modo de liberação da aula</span>
             <div className="grid gap-2 sm:grid-cols-3">
               {(
                 [
@@ -922,7 +1092,7 @@ export default function AdminCourseDetailPage() {
                     key={opt.mode}
                     type="button"
                     onClick={() => setLessonForm({ ...lessonForm, release_mode: opt.mode })}
-                    className={`flex flex-col items-start rounded-xl border p-3 text-left transition-colors ${
+                    className={`flex flex-col items-start rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 ${
                       selected
                         ? 'border-sky-400 bg-sky-500/15 text-white'
                         : 'border-white/10 bg-white/[0.02] text-slate-300 hover:bg-white/[0.05]'
@@ -939,8 +1109,11 @@ export default function AdminCourseDetailPage() {
 
             {lessonForm.release_mode === 'scheduled' && (
               <div className="mt-4">
-                <label className="label">Data e hora de liberação (`release_at`) *</label>
+                <label className="label" htmlFor="lesson-release-at">
+                  Data e hora de liberação *
+                </label>
                 <input
+                  id="lesson-release-at"
                   type="datetime-local"
                   className="input max-w-xs"
                   value={lessonForm.release_at_local}
@@ -960,16 +1133,17 @@ export default function AdminCourseDetailPage() {
         title="Matricular aluno neste curso"
         size="lg"
         footer={
-          <button className="btn-secondary" onClick={() => setEnrollModal(false)}>
+          <button type="button" className="btn-secondary" onClick={() => setEnrollModal(false)}>
             Concluir
           </button>
         }
       >
         <div className="space-y-4">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               className="input pl-10"
+              aria-label="Buscar usuário para matricular"
               placeholder="Buscar usuário por nome, e-mail ou telefone…"
               value={enrollSearch}
               onChange={(e) => setEnrollSearch(e.target.value)}
@@ -991,11 +1165,12 @@ export default function AdminCourseDetailPage() {
                     </p>
                   </div>
                   <button
+                    type="button"
                     className="btn-primary btn-sm shrink-0"
                     disabled={enrollingId === p.id}
                     onClick={() => void enrollUser(p.id)}
                   >
-                    {enrollingId === p.id ? <Spinner className="h-3.5 w-3.5 text-white" /> : <UserPlus className="h-3.5 w-3.5" />}
+                    {enrollingId === p.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : <UserPlus className="h-3.5 w-3.5" />}
                     Matricular
                   </button>
                 </li>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { KeyRound, Mail } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Mail } from 'lucide-react';
 import AuthShell from './AuthShell';
 import { useAuth } from '../../contexts/AuthContext';
 import { Alert, Spinner, useToast } from '../../components/ui';
@@ -13,6 +13,7 @@ export default function RecoverPasswordPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -48,16 +49,45 @@ export default function RecoverPasswordPage() {
             <label className="label" htmlFor="np">
               Nova senha
             </label>
-            <input id="np" type="password" className="input" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <div className="relative">
+              <input
+                id="np"
+                type={show ? 'text' : 'password'}
+                className="input pr-11"
+                autoComplete="new-password"
+                placeholder="Mín. 6 caracteres"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={6}
+                required
+              />
+              <button
+                type="button"
+                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-slate-300 hover:text-white"
+                onClick={() => setShow((s) => !s)}
+                aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
           <div>
             <label className="label" htmlFor="nc">
               Confirmar nova senha
             </label>
-            <input id="nc" type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+            <input
+              id="nc"
+              type={show ? 'text' : 'password'}
+              className="input"
+              autoComplete="new-password"
+              placeholder="Repita a nova senha"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              required
+            />
           </div>
-          <button className="btn-primary w-full py-3" disabled={loading}>
-            {loading ? <Spinner className="h-4 w-4 text-white" /> : <KeyRound className="h-4 w-4" />}
+          <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
+            {loading ? <Spinner className="h-4 w-4 text-current" /> : <KeyRound className="h-4 w-4" />}
             Salvar nova senha
           </button>
         </form>
@@ -108,13 +138,13 @@ export default function RecoverPasswordPage() {
               required
             />
           </div>
-          <button className="btn-primary w-full py-3" disabled={loading}>
-            {loading ? <Spinner className="h-4 w-4 text-white" /> : <Mail className="h-4 w-4" />}
+          <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
+            {loading ? <Spinner className="h-4 w-4 text-current" /> : <Mail className="h-4 w-4" />}
             Enviar link de recuperação
           </button>
         </form>
       )}
-      <p className="mt-6 text-center text-sm text-slate-400">
+      <p className="mt-6 text-center text-sm text-slate-300">
         Lembrou a senha?{' '}
         <Link to="/login" className="font-semibold text-sky-300 hover:text-sky-200">
           Voltar ao login

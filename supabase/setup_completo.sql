@@ -33,6 +33,9 @@ create table if not exists public.courses (
   created_at       timestamptz not null default now()
 );
 
+alter table public.profiles
+  add column if not exists preferred_course_id uuid references public.courses (id) on delete set null;
+
 create table if not exists public.enrollments (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null references public.profiles (id) on delete cascade,
@@ -158,13 +161,23 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_pref_raw text := new.raw_user_meta_data ->> 'preferred_course_id';
+  v_pref_id  uuid := null;
 begin
-  insert into public.profiles (id, full_name, email, phone)
+  if v_pref_raw is not null
+     and v_pref_raw ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     and exists (select 1 from public.courses where id = v_pref_raw::uuid) then
+    v_pref_id := v_pref_raw::uuid;
+  end if;
+
+  insert into public.profiles (id, full_name, email, phone, preferred_course_id)
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', ''),
     new.email,
-    new.raw_user_meta_data ->> 'phone'
+    new.raw_user_meta_data ->> 'phone',
+    v_pref_id
   )
   on conflict (id) do nothing;
   return new;
@@ -403,6 +416,11 @@ begin
 end;
 $$;
 
+revoke all on function public.is_admin() from public, anon;
+revoke all on function public.is_enrolled(uuid) from public, anon;
+revoke all on function public.can_view_module(uuid) from public, anon;
+revoke all on function public.lesson_is_released(text, timestamptz) from public, anon;
+revoke all on function public.get_course_lessons(uuid) from public, anon;
 revoke all on function public.admin_delete_user(uuid) from public, anon;
 revoke all on function public.admin_set_user_active(uuid, boolean) from public, anon;
 revoke all on function public.delete_my_account() from public, anon;

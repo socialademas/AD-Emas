@@ -8,6 +8,7 @@ export interface Profile {
   phone: string | null;
   role: Role;
   is_active: boolean;
+  preferred_course_id?: string | null;
   created_at: string;
 }
 

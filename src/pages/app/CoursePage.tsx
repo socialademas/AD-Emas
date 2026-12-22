@@ -72,8 +72,14 @@ export default function CoursePage() {
                 detail={`${totals.completed} de ${totals.total} aulas concluídas`}
               />
               {next && (
-                <Link to={`/app/curso/${course.id}/modulo/${next.moduleId}/aula/${next.lessonId}`} className="btn-primary mt-4">
-                  <PlayCircle className="h-4 w-4" /> {totals.completed > 0 ? 'Continuar' : 'Começar'}: {next.title}
+                <Link
+                  to={`/app/curso/${course.id}/modulo/${next.moduleId}/aula/${next.lessonId}`}
+                  className="btn-primary mt-4 max-w-full"
+                >
+                  <PlayCircle className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {totals.completed > 0 ? 'Continuar' : 'Começar'}: {next.title}
+                  </span>
                 </Link>
               )}
             </div>

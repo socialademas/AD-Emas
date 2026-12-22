@@ -26,7 +26,7 @@ const MAX_TICK_DELTA = 2.5;
 /**
  * Acumulador de tempo efetivamente reproduzido + regras do intervalo [lo, hi].
  */
-function useWatchTracker(props: VideoPlayerProps) {
+function useWatchTracker(props: VideoPlayerProps & { onClamp?: (r: 'range' | 'end') => void }) {
   const clipped =
     props.startSeconds != null &&
     props.endSeconds != null &&
@@ -77,10 +77,12 @@ function useWatchTracker(props: VideoPlayerProps) {
     (t: number, playing: boolean): 'ok' | 'seek-start' | 'stop-end' => {
       if (t < lo - 0.75) {
         lastTimeRef.current = null;
+        cbRef.current.onClamp?.('range');
         return 'seek-start';
       }
       if (t > hi + 0.75) {
         lastTimeRef.current = null;
+        cbRef.current.onClamp?.('range');
         return 'stop-end';
       }
       const last = lastTimeRef.current;
@@ -113,11 +115,46 @@ function useWatchTracker(props: VideoPlayerProps) {
 
 export default function VideoPlayer(props: VideoPlayerProps) {
   const source = useMemo(() => parseVideoUrl(props.url), [props.url]);
+  const [clampMessage, setClampMessage] = useState<string | null>(null);
+  const clampTimerRef = useRef<number | undefined>(undefined);
+
+  const hasClippedRange =
+    props.startSeconds != null && props.endSeconds != null && props.endSeconds > props.startSeconds;
+
+  const notifyClamp = useCallback(
+    (reason: 'range' | 'end') => {
+      if (!hasClippedRange) return;
+      const rangeText = `${formatSeconds(props.startSeconds)} – ${formatSeconds(props.endSeconds)}`;
+      setClampMessage(
+        reason === 'end'
+          ? `Fim do trecho desta aula atingido (${rangeText}).`
+          : `Reprodução restrita ao trecho configurado pelo instrutor (${rangeText}).`,
+      );
+      if (clampTimerRef.current) window.clearTimeout(clampTimerRef.current);
+      clampTimerRef.current = window.setTimeout(() => setClampMessage(null), 3500);
+    },
+    [hasClippedRange, props.startSeconds, props.endSeconds],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (clampTimerRef.current) window.clearTimeout(clampTimerRef.current);
+    };
+  }, []);
+
+  const engineProps: VideoPlayerProps & { onClamp?: (r: 'range' | 'end') => void } = {
+    ...props,
+    onClamp: notifyClamp,
+    onReachEnd: () => {
+      notifyClamp('end');
+      props.onReachEnd?.();
+    },
+  };
 
   if (source.kind === 'invalid') {
     return (
       <div className="aspect-video w-full rounded-xl border border-dashed border-white/15 bg-navy-950 grid place-items-center text-center p-6">
-        <div className="text-slate-400 text-sm">
+        <div className="text-slate-300 text-sm">
           <AlertTriangle className="mx-auto mb-2 h-8 w-8 text-amber-400" />
           {props.url ? 'Link de vídeo inválido.' : 'Nenhum vídeo cadastrado para esta aula.'}
         </div>
@@ -128,23 +165,33 @@ export default function VideoPlayer(props: VideoPlayerProps) {
   return (
     <div className="space-y-2">
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black shadow-2xl shadow-black/40 ring-1 ring-white/10">
-        {source.kind === 'youtube' && <YouTubeEngine key={source.id} videoId={source.id} {...props} />}
-        {source.kind === 'native' && <NativeEngine key={source.src} src={source.src} {...props} />}
+        {source.kind === 'youtube' && <YouTubeEngine key={source.id} videoId={source.id} {...engineProps} />}
+        {source.kind === 'native' && <NativeEngine key={source.src} src={source.src} {...engineProps} />}
         {source.kind === 'vimeo' && (
-          <VimeoEngine key={source.id} videoId={source.id} hash={source.hash} {...props} />
+          <VimeoEngine key={source.id} videoId={source.id} hash={source.hash} {...engineProps} />
         )}
-        {source.kind === 'iframe' && <IframeEngine key={source.src} src={source.src} {...props} />}
+        {source.kind === 'iframe' && <IframeEngine key={source.src} src={source.src} {...engineProps} />}
       </div>
-      {props.startSeconds != null && props.endSeconds != null && props.endSeconds > props.startSeconds && (
-        <p className="flex items-center gap-1.5 text-xs text-slate-400">
-          <Lock className="h-3.5 w-3.5 text-sky-400" />
+      {clampMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-fade-up flex items-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/15 px-3 py-2 text-xs font-medium text-sky-100"
+        >
+          <Lock className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+          <span>{clampMessage}</span>
+        </div>
+      )}
+      {hasClippedRange && (
+        <p className="flex items-center gap-1.5 text-xs text-slate-300">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-sky-400" />
           Trecho da aula: {formatSeconds(props.startSeconds)} – {formatSeconds(props.endSeconds)} (fora deste
           intervalo o vídeo é travado)
         </p>
       )}
       {source.kind === 'iframe' && (
-        <p className="flex items-center gap-1.5 text-xs text-amber-300/80">
-          <AlertTriangle className="h-3.5 w-3.5" />
+        <p className="flex items-center gap-1.5 text-xs text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           Este provedor não informa o tempo de reprodução; a contagem usa o tempo com a página aberta e visível.
         </p>
       )}
@@ -154,7 +201,7 @@ export default function VideoPlayer(props: VideoPlayerProps) {
 
 /* ------------------------- YouTube ------------------------------- */
 
-function YouTubeEngine(props: VideoPlayerProps & { videoId: string }) {
+function YouTubeEngine(props: VideoPlayerProps & { videoId: string; onClamp?: (r: 'range' | 'end') => void }) {
   const { lo, hi, tick, resetLast, cbRef } = useWatchTracker(props);
   const containerRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,7 +296,7 @@ function YouTubeEngine(props: VideoPlayerProps & { videoId: string }) {
 
 /* ------------------------- <video> nativo ------------------------- */
 
-function NativeEngine(props: VideoPlayerProps & { src: string }) {
+function NativeEngine(props: VideoPlayerProps & { src: string; onClamp?: (r: 'range' | 'end') => void }) {
   const { lo, hi, tick, resetLast, cbRef } = useWatchTracker(props);
   const ref = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -281,10 +328,13 @@ function NativeEngine(props: VideoPlayerProps & { src: string }) {
         onSeeking={(e) => {
           resetLast();
           const v = e.currentTarget;
-          if (v.currentTime < lo - 0.5) v.currentTime = lo;
-          else if (v.currentTime > hi + 0.5) {
+          if (v.currentTime < lo - 0.5) {
+            v.currentTime = lo;
+            cbRef.current.onClamp?.('range');
+          } else if (v.currentTime > hi + 0.5) {
             v.currentTime = hi;
             v.pause();
+            cbRef.current.onClamp?.('range');
           }
         }}
         onPlay={(e) => {
@@ -301,7 +351,7 @@ function NativeEngine(props: VideoPlayerProps & { src: string }) {
 
 /* ------------------------- Vimeo (postMessage API) ---------------- */
 
-function VimeoEngine(props: VideoPlayerProps & { videoId: string; hash?: string }) {
+function VimeoEngine(props: VideoPlayerProps & { videoId: string; hash?: string; onClamp?: (r: 'range' | 'end') => void }) {
   const { lo, hi, tick, resetLast, cbRef } = useWatchTracker(props);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const playingRef = useRef(false);
@@ -350,6 +400,7 @@ function VimeoEngine(props: VideoPlayerProps & { videoId: string; hash?: string 
             post('setCurrentTime', hi);
             post('pause');
             resetLast();
+            cbRef.current.onClamp?.('range');
             break;
           }
           const action = tick(t, playingRef.current);
@@ -379,7 +430,7 @@ function VimeoEngine(props: VideoPlayerProps & { videoId: string; hash?: string 
 
 /* ------------------------- iframe genérico ------------------------- */
 
-function IframeEngine(props: VideoPlayerProps & { src: string }) {
+function IframeEngine(props: VideoPlayerProps & { src: string; onClamp?: (r: 'range' | 'end') => void }) {
   const { add, cbRef } = useWatchTracker(props);
 
   useEffect(() => {

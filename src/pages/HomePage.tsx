@@ -157,9 +157,9 @@ export default function HomePage() {
             className="pointer-events-none absolute inset-0 bg-gradient-to-b from-sky-500/[0.07] via-transparent to-navy-950/60"
           />
 
-          <div className="relative mx-auto max-w-6xl px-4 py-10 sm:py-16">
+          <div className="relative mx-auto max-w-6xl px-4 py-7 sm:py-16">
             <div className="animate-fade-up max-w-3xl">
-              <p className="mb-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">
+              <p className="mb-2.5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">
                 <Sparkles className="h-3.5 w-3.5" />
                 {CURSO_DESTAQUE.institution}
               </p>
@@ -168,13 +168,13 @@ export default function HomePage() {
                 Plataforma Institucional de Cursos e Capacitação
               </h1>
 
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:mt-4 sm:text-lg">
                 Ensino gratuito, aulas práticas e desenvolvimento para toda a comunidade de Emas - PB. Conheça nossos cursos disponíveis,
                 faça sua inscrição e acompanhe sua evolução módulo a módulo.
               </p>
 
               {/* Pilares institucionais */}
-              <div className="mt-5 flex flex-wrap gap-2">
+              <div className="mt-4 flex flex-wrap gap-2 sm:mt-5">
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200 sm:text-sm">
                   <Users className="h-4 w-4 text-sky-300" /> Capacitação para a Comunidade
                 </span>
@@ -187,7 +187,7 @@ export default function HomePage() {
               </div>
 
               {/* CTAs Principais */}
-              <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+              <div className="mt-6 flex flex-col gap-2.5 sm:mt-7 sm:flex-row sm:gap-3">
                 <Link to="/cadastro" className="btn-primary px-6 py-3.5 text-base">
                   <UserPlus className="h-5 w-5" /> Inscreva-se
                 </Link>

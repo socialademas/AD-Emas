@@ -278,15 +278,21 @@ export default function AdminStudentsPage() {
       {/* Filtros */}
       <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_240px_180px]">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             className="input pl-10"
+            aria-label="Buscar usuários por nome, e-mail ou telefone"
             placeholder="Buscar por nome, e-mail ou telefone/WhatsApp…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <select className="input" value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)}>
+        <select
+          className="input"
+          aria-label="Filtrar usuários por curso"
+          value={courseFilter}
+          onChange={(e) => setCourseFilter(e.target.value)}
+        >
           <option value="all">Todos os cursos</option>
           <option value="unenrolled">Sem matrícula em cursos</option>
           {courses.map((c) => (
@@ -295,10 +301,15 @@ export default function AdminStudentsPage() {
             </option>
           ))}
         </select>
-        <select className="input" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
-          <option value="all">Todos os papéis</option>
+        <select
+          className="input"
+          aria-label="Filtrar usuários por perfil de acesso"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+        >
+          <option value="all">Todos os perfis</option>
           <option value="student">Apenas alunos</option>
-          <option value="admin">Apenas admins</option>
+          <option value="admin">Apenas administradores</option>
         </select>
       </div>
 
@@ -309,114 +320,260 @@ export default function AdminStudentsPage() {
           Ajuste os filtros de busca para visualizar outros cadastros.
         </EmptyState>
       ) : (
-        <div className="card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="px-4 py-3">Usuário</th>
-                  <th className="px-4 py-3">Telefone / Cadastro</th>
-                  <th className="px-4 py-3 min-w-[260px]">Cursos e Progresso</th>
-                  <th className="px-4 py-3 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10">
-                {filtered.map((p) => {
-                  const enrolledIds = Array.from(enrollmentsByUser.get(p.id) ?? []);
-                  const wa = whatsappLink(p.phone);
-                  return (
-                    <tr key={p.id} className="align-top hover:bg-white/[0.02]">
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
-                          {p.role === 'admin' && (
-                            <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
-                              <ShieldCheck className="h-3 w-3" /> Admin
-                            </span>
-                          )}
-                          {!p.is_active && (
-                            <span className="badge bg-red-500/15 text-red-300 ring-1 ring-red-500/30">Desativado</span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 text-xs text-slate-400">{p.email}</div>
-                      </td>
+        <>
+          {/* Mobile: Cards responsivos */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((p) => {
+              const enrolledIds = Array.from(enrollmentsByUser.get(p.id) ?? []);
+              const wa = whatsappLink(p.phone);
+              const preferredCourse =
+                p.preferred_course_id && !enrollmentsByUser.get(p.id)?.has(p.preferred_course_id)
+                  ? courseMap.get(p.preferred_course_id) ?? null
+                  : null;
 
-                      <td className="px-4 py-4 text-xs text-slate-300">
-                        <div>
-                          {p.phone ? (
-                            wa ? (
-                              <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
-                                {p.phone}
-                              </a>
-                            ) : (
-                              p.phone
-                            )
-                          ) : (
-                            <span className="text-slate-500">Sem telefone</span>
-                          )}
-                        </div>
-                        <div className="mt-1 text-slate-500">Cadastro: {formatDate(p.created_at)}</div>
-                      </td>
-
-                      <td className="px-4 py-4">
-                        {enrolledIds.length === 0 ? (
-                          <span className="text-xs text-slate-500">Sem matrícula ativa</span>
+              return (
+                <div key={p.id} className="card space-y-3 p-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
+                      {p.role === 'admin' && (
+                        <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
+                          <ShieldCheck className="h-3 w-3" /> Admin
+                        </span>
+                      )}
+                      {!p.is_active && (
+                        <span className="badge bg-red-500/15 text-red-300 ring-1 ring-red-500/30">Desativado</span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-slate-400">{p.email}</p>
+                    <p className="mt-1 text-xs text-slate-300">
+                      {p.phone ? (
+                        wa ? (
+                          <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
+                            {p.phone}
+                          </a>
                         ) : (
-                          <div className="space-y-2.5">
-                            {enrolledIds.map((cid) => {
-                              const c = courseMap.get(cid);
-                              if (!c) return null;
-                              const stats = getUserCourseProgress(p.id, cid);
-                              return (
-                                <div key={cid} className="rounded-lg border border-white/10 bg-navy-950/40 p-2.5">
-                                  <div className="mb-1 flex items-center justify-between gap-2">
-                                    <span className="truncate text-xs font-semibold text-white">{c.title}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => setProgressInspect({ student: p, course: c })}
-                                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:underline"
-                                    >
-                                      <CheckSquare className="h-3 w-3" /> {stats.done}/{stats.total} ({stats.percent}%)
-                                    </button>
-                                  </div>
-                                  <ProgressBar size="sm" value={stats.percent} showValue={false} />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </td>
+                          p.phone
+                        )
+                      ) : (
+                        <span className="text-slate-400">Sem telefone</span>
+                      )}{' '}
+                      · Cadastro: {formatDate(p.created_at)}
+                    </p>
+                  </div>
 
-                      <td className="px-4 py-4">
-                        <div className="flex flex-wrap justify-end gap-1.5">
-                          <button className="btn-secondary btn-sm" onClick={() => openManage(p)} title="Editar dados, papel e matrículas">
-                            <Pencil className="h-3.5 w-3.5" /> Gerenciar
-                          </button>
-                          <button
-                            className="btn-secondary btn-sm"
-                            disabled={p.id === currentUser?.id}
-                            onClick={() => void toggleActive(p)}
-                            title={p.is_active ? 'Desativar conta' : 'Reativar conta'}
-                          >
-                            {p.is_active ? <Ban className="h-3.5 w-3.5 text-amber-300" /> : <UserCheck className="h-3.5 w-3.5 text-emerald-300" />}
-                          </button>
-                          <button
-                            className="btn-danger btn-sm"
-                            disabled={p.id === currentUser?.id}
-                            onClick={() => void deleteUser(p)}
-                            title="Excluir conta"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  {preferredCourse && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs">
+                      <span className="min-w-0 truncate text-sky-100">
+                        Interesse: <strong className="text-white">{preferredCourse.title}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyCourseId === preferredCourse.id}
+                        onClick={() => void toggleEnrollment(p.id, preferredCourse.id, false)}
+                        className="btn-primary btn-sm shrink-0"
+                      >
+                        <UserPlus className="h-3 w-3" /> Matricular
+                      </button>
+                    </div>
+                  )}
+
+                  {enrolledIds.length === 0 ? (
+                    <p className="text-xs text-slate-400">Sem matrícula ativa</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {enrolledIds.map((cid) => {
+                        const c = courseMap.get(cid);
+                        if (!c) return null;
+                        const stats = getUserCourseProgress(p.id, cid);
+                        return (
+                          <div key={cid} className="rounded-lg border border-white/10 bg-navy-950/40 p-2.5">
+                            <div className="mb-1 flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-semibold text-white">{c.title}</span>
+                              <button
+                                type="button"
+                                onClick={() => setProgressInspect({ student: p, course: c })}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:underline"
+                              >
+                                <CheckSquare className="h-3 w-3" /> {stats.done}/{stats.total} ({stats.percent}%)
+                              </button>
+                            </div>
+                            <ProgressBar size="sm" value={stats.percent} showValue={false} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => openManage(p)}>
+                      <Pencil className="h-3.5 w-3.5" /> Gerenciar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      disabled={p.id === currentUser?.id}
+                      onClick={() => void toggleActive(p)}
+                      aria-label={p.is_active ? `Desativar conta de ${p.full_name}` : `Reativar conta de ${p.full_name}`}
+                      title={p.is_active ? 'Desativar conta' : 'Reativar conta'}
+                    >
+                      {p.is_active ? <Ban className="h-3.5 w-3.5 text-amber-300" /> : <UserCheck className="h-3.5 w-3.5 text-emerald-300" />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger btn-sm"
+                      disabled={p.id === currentUser?.id}
+                      onClick={() => void deleteUser(p)}
+                      aria-label={`Excluir conta de ${p.full_name}`}
+                      title="Excluir conta"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
+
+          {/* Tablet e Desktop: Tabela */}
+          <div className="card hidden overflow-hidden md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3">Usuário</th>
+                    <th className="px-4 py-3">Telefone / Cadastro</th>
+                    <th className="px-4 py-3 min-w-[260px]">Cursos e Progresso</th>
+                    <th className="px-4 py-3 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {filtered.map((p) => {
+                    const enrolledIds = Array.from(enrollmentsByUser.get(p.id) ?? []);
+                    const wa = whatsappLink(p.phone);
+                    const preferredCourse =
+                      p.preferred_course_id && !enrollmentsByUser.get(p.id)?.has(p.preferred_course_id)
+                        ? courseMap.get(p.preferred_course_id) ?? null
+                        : null;
+
+                    return (
+                      <tr key={p.id} className="align-top hover:bg-white/[0.02]">
+                        <td className="px-4 py-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
+                            {p.role === 'admin' && (
+                              <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
+                                <ShieldCheck className="h-3 w-3" /> Admin
+                              </span>
+                            )}
+                            {!p.is_active && (
+                              <span className="badge bg-red-500/15 text-red-300 ring-1 ring-red-500/30">Desativado</span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-400">{p.email}</div>
+                        </td>
+
+                        <td className="px-4 py-4 text-xs text-slate-300">
+                          <div>
+                            {p.phone ? (
+                              wa ? (
+                                <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
+                                  {p.phone}
+                                </a>
+                              ) : (
+                                p.phone
+                              )
+                            ) : (
+                              <span className="text-slate-400">Sem telefone</span>
+                            )}
+                          </div>
+                          <div className="mt-1 text-slate-400">Cadastro: {formatDate(p.created_at)}</div>
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {preferredCourse && (
+                            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-sky-500/10 px-2.5 py-1.5 text-xs">
+                              <span className="truncate text-sky-100">
+                                Interesse: <strong className="text-white">{preferredCourse.title}</strong>
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busyCourseId === preferredCourse.id}
+                                onClick={() => void toggleEnrollment(p.id, preferredCourse.id, false)}
+                                className="btn-primary btn-sm shrink-0"
+                              >
+                                <UserPlus className="h-3 w-3" /> Matricular
+                              </button>
+                            </div>
+                          )}
+                          {enrolledIds.length === 0 ? (
+                            <span className="text-xs text-slate-400">Sem matrícula ativa</span>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {enrolledIds.map((cid) => {
+                                const c = courseMap.get(cid);
+                                if (!c) return null;
+                                const stats = getUserCourseProgress(p.id, cid);
+                                return (
+                                  <div key={cid} className="rounded-lg border border-white/10 bg-navy-950/40 p-2.5">
+                                    <div className="mb-1 flex items-center justify-between gap-2">
+                                      <span className="truncate text-xs font-semibold text-white">{c.title}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setProgressInspect({ student: p, course: c })}
+                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:underline"
+                                      >
+                                        <CheckSquare className="h-3 w-3" /> {stats.done}/{stats.total} ({stats.percent}%)
+                                      </button>
+                                    </div>
+                                    <ProgressBar size="sm" value={stats.percent} showValue={false} />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={() => openManage(p)}
+                              title="Editar dados, perfil e matrículas"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> Gerenciar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              disabled={p.id === currentUser?.id}
+                              onClick={() => void toggleActive(p)}
+                              aria-label={p.is_active ? `Desativar conta de ${p.full_name}` : `Reativar conta de ${p.full_name}`}
+                              title={p.is_active ? 'Desativar conta' : 'Reativar conta'}
+                            >
+                              {p.is_active ? <Ban className="h-3.5 w-3.5 text-amber-300" /> : <UserCheck className="h-3.5 w-3.5 text-emerald-300" />}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-danger btn-sm"
+                              disabled={p.id === currentUser?.id}
+                              onClick={() => void deleteUser(p)}
+                              aria-label={`Excluir conta de ${p.full_name}`}
+                              title="Excluir conta"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
       )}
 
       {/* MODAL GERENCIAR USUÁRIO (dados básicos + role + matrículas) */}
@@ -441,7 +598,7 @@ export default function AdminStudentsPage() {
               Fechar
             </button>
             <button type="submit" form="edit-user-form" className="btn-primary" disabled={savingUser}>
-              {savingUser && <Spinner className="h-4 w-4 text-white" />} Salvar alterações
+              {savingUser && <Spinner className="h-4 w-4 text-current" />} Salvar alterações
             </button>
           </>
         }
@@ -450,8 +607,11 @@ export default function AdminStudentsPage() {
           <div className="space-y-6">
             <form id="edit-user-form" onSubmit={saveUser} className="grid gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label className="label">Nome completo *</label>
+                <label className="label" htmlFor="edit-user-name">
+                  Nome completo *
+                </label>
                 <input
+                  id="edit-user-name"
                   className="input"
                   value={editForm.full_name}
                   onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })}
@@ -459,12 +619,17 @@ export default function AdminStudentsPage() {
                 />
               </div>
               <div>
-                <label className="label">E-mail</label>
-                <input className="input" value={editForm.email} disabled />
+                <label className="label" htmlFor="edit-user-email">
+                  E-mail
+                </label>
+                <input id="edit-user-email" className="input" value={editForm.email} disabled />
               </div>
               <div>
-                <label className="label">Telefone / WhatsApp</label>
+                <label className="label" htmlFor="edit-user-phone">
+                  Telefone / WhatsApp
+                </label>
                 <input
+                  id="edit-user-phone"
                   className="input"
                   value={editForm.phone}
                   onChange={(e) => setEditForm({ ...editForm, phone: maskPhone(e.target.value) })}
@@ -472,15 +637,18 @@ export default function AdminStudentsPage() {
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="label">Papel na plataforma (`role`)</label>
+                <label className="label" htmlFor="edit-user-role">
+                  Perfil de acesso
+                </label>
                 <select
+                  id="edit-user-role"
                   className="input"
                   value={editForm.role}
                   disabled={editForm.id === currentUser?.id}
                   onChange={(e) => setEditForm({ ...editForm, role: e.target.value as Role })}
                 >
-                  <option value="student">student — Aluno</option>
-                  <option value="admin">admin — Administrador</option>
+                  <option value="student">Aluno</option>
+                  <option value="admin">Administrador</option>
                 </select>
               </div>
             </form>
@@ -534,7 +702,7 @@ export default function AdminStudentsPage() {
                               className={enrolled ? 'btn-danger btn-sm' : 'btn-primary btn-sm'}
                             >
                               {busy ? (
-                                <Spinner className="h-3.5 w-3.5" />
+                                <Spinner className="h-3.5 w-3.5 text-current" />
                               ) : enrolled ? (
                                 <>
                                   <UserMinus className="h-3.5 w-3.5" /> Desmatricular

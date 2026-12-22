@@ -37,7 +37,7 @@ export default function LessonList({ lessons, progressMap, basePath, isAdmin, ac
               <Play className="h-3.5 w-3.5 translate-x-px" fill="currentColor" />
             </span>
           ) : (
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/5 text-slate-500" title="Bloqueada">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/5 text-slate-400" title="Bloqueada">
               <Lock className="h-3.5 w-3.5" />
             </span>
           );
@@ -47,7 +47,7 @@ export default function LessonList({ lessons, progressMap, basePath, isAdmin, ac
             {icon}
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className={`text-xs font-semibold tabular-nums ${active ? 'text-sky-300' : 'text-slate-500'}`}>
+                <span className={`text-xs font-semibold tabular-nums ${active ? 'text-sky-300' : 'text-slate-400'}`}>
                   {String(i + 1).padStart(2, '0')}
                 </span>
                 <span className={`font-medium ${status === 'locked' && !isAdmin ? 'text-slate-400' : 'text-white'} ${compact ? 'text-sm' : ''}`}>

@@ -122,7 +122,7 @@ export default function ProfilePage() {
               E-mail
             </label>
             <input id="email" className="input" value={user?.email ?? ''} disabled />
-            <p className="mt-1 text-xs text-slate-500">Para alterar o e-mail, fale com a administração.</p>
+            <p className="mt-1 text-xs text-slate-400">Para alterar o e-mail, fale com a administração.</p>
           </div>
           <div>
             <label className="label" htmlFor="phone">
@@ -140,8 +140,8 @@ export default function ProfilePage() {
           </div>
         </div>
         <div className="mt-5 flex justify-end">
-          <button className="btn-primary" disabled={saving}>
-            {saving ? <Spinner className="h-4 w-4 text-white" /> : <Save className="h-4 w-4" />} Salvar dados
+          <button type="submit" className="btn-primary" disabled={saving}>
+            {saving ? <Spinner className="h-4 w-4 text-current" /> : <Save className="h-4 w-4" />} Salvar dados
           </button>
         </div>
       </form>
@@ -166,8 +166,8 @@ export default function ProfilePage() {
           </div>
         </div>
         <div className="mt-5 flex justify-end">
-          <button className="btn-primary" disabled={savingPwd || !password}>
-            {savingPwd ? <Spinner className="h-4 w-4 text-white" /> : <KeyRound className="h-4 w-4" />} Alterar senha
+          <button type="submit" className="btn-primary" disabled={savingPwd || !password}>
+            {savingPwd ? <Spinner className="h-4 w-4 text-current" /> : <KeyRound className="h-4 w-4" />} Alterar senha
           </button>
         </div>
       </form>
@@ -200,7 +200,7 @@ export default function ProfilePage() {
               Cancelar
             </button>
             <button type="submit" form="delete-account-form" className="btn-danger" disabled={!canConfirmDelete}>
-              {deleting ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+              {deleting ? <Spinner className="h-4 w-4 text-current" /> : <Trash2 className="h-4 w-4" />}
               Excluir permanentemente
             </button>
           </>

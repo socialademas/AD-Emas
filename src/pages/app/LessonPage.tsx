@@ -187,7 +187,7 @@ export default function LessonPage() {
                 <Lock className="mx-auto h-12 w-12 text-slate-500" />
                 <h2 className="mt-4 text-xl font-bold">Aula bloqueada</h2>
                 <p className="mt-1 text-slate-400">{lockReason(outline)}</p>
-                <button className="btn-secondary mt-6" onClick={() => navigate(basePath)}>
+                <button type="button" className="btn-secondary mt-6" onClick={() => navigate(basePath)}>
                   Voltar ao módulo
                 </button>
               </div>
@@ -243,32 +243,46 @@ export default function LessonPage() {
                       <CheckCircle2 className="h-4 w-4" /> Concluída
                     </span>
                   ) : canComplete ? (
-                    <button className="btn-primary px-6 py-3" onClick={completeLesson} disabled={completing}>
-                      {completing ? <Spinner className="h-4 w-4 text-white" /> : <CheckCircle2 className="h-4 w-4" />}
+                    <button type="button" className="btn-primary px-6 py-3" onClick={completeLesson} disabled={completing}>
+                      {completing ? <Spinner className="h-4 w-4 text-current" /> : <CheckCircle2 className="h-4 w-4" />}
                       Concluir aula
                     </button>
                   ) : (
-                    <button className="btn-secondary px-6 py-3" disabled title="Assista pelo menos 50% da aula">
+                    <button type="button" className="btn-secondary px-6 py-3" disabled title="Assista pelo menos 50% da aula">
                       <Lock className="h-4 w-4" /> Concluir aula
                     </button>
                   )}
                 </div>
               </div>
 
-              {!completed && (
-                <div className="card mt-4 p-4">
-                  <ProgressBar
-                    size="sm"
-                    value={required > 0 ? (Math.min(watched, required) / required) * 100 : 100}
-                    label={isAdmin ? 'Tempo reproduzido (admin: conclusão sempre liberada)' : 'Progresso para liberar a conclusão (50%)'}
-                    detail={
-                      useful > 0
-                        ? `Você assistiu ${formatSeconds(watched)} de ${formatSeconds(useful)} — mínimo de ${formatSeconds(required)} para concluir.`
-                        : 'Aguardando o vídeo informar a duração…'
-                    }
-                  />
-                </div>
-              )}
+              {!completed &&
+                (!lesson.video_embed_url?.trim() ? (
+                  <Alert type="info" className="mt-4">
+                    {isAdmin ? (
+                      <>
+                        Esta aula ainda não possui link de vídeo cadastrado.{' '}
+                        <Link to={`/admin/cursos/${course.id}`} className="font-semibold underline">
+                          Adicionar vídeo no Gerenciador →
+                        </Link>
+                      </>
+                    ) : (
+                      'O vídeo desta aula está sendo preparado pelo instrutor e será disponibilizado em breve.'
+                    )}
+                  </Alert>
+                ) : (
+                  <div className="card mt-4 p-4">
+                    <ProgressBar
+                      size="sm"
+                      value={required > 0 ? (Math.min(watched, required) / required) * 100 : 100}
+                      label={isAdmin ? 'Tempo reproduzido (admin: conclusão sempre liberada)' : 'Progresso para liberar a conclusão (50%)'}
+                      detail={
+                        useful > 0
+                          ? `Você assistiu ${formatSeconds(watched)} de ${formatSeconds(useful)} — mínimo de ${formatSeconds(required)} para concluir.`
+                          : 'Aguardando o vídeo informar a duração…'
+                      }
+                    />
+                  </div>
+                ))}
 
               {lesson.description && (
                 <div className="card mt-4 p-5">
@@ -311,7 +325,7 @@ export default function LessonPage() {
             <p className="text-xs font-semibold uppercase tracking-wider text-sky-300">Aulas do módulo</p>
             <h2 className="mt-0.5 font-bold">{mod.title}</h2>
             <ProgressBar className="mt-3" size="sm" value={mod.percent} label={`${mod.completed}/${mod.total} concluídas`} />
-            <div className="mt-4 max-h-[60vh] overflow-y-auto pr-1">
+            <div className="mt-4 pr-1 lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain">
               <LessonList
                 lessons={mod.lessons}
                 progressMap={progressMap}

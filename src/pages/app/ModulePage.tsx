@@ -57,9 +57,9 @@ export default function ModulePage() {
         </div>
       </section>
 
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Aulas</h2>
-        <div className="flex gap-3 text-xs text-slate-400">
+        <div className="flex flex-wrap gap-3 text-xs text-slate-400">
           <span>✓ Assistida</span>
           <span>▶ Disponível</span>
           <span>🔒 Bloqueada</span>
@@ -75,15 +75,15 @@ export default function ModulePage() {
 
       <div className="mt-8 flex flex-wrap justify-between gap-3">
         {prev ? (
-          <Link to={`/app/curso/${course.id}/modulo/${prev.id}`} className="btn-secondary">
-            ← {prev.title}
+          <Link to={`/app/curso/${course.id}/modulo/${prev.id}`} className="btn-secondary max-w-full sm:max-w-[48%]">
+            <span className="truncate">← {prev.title}</span>
           </Link>
         ) : (
           <span />
         )}
         {next && (
-          <Link to={`/app/curso/${course.id}/modulo/${next.id}`} className="btn-secondary">
-            {next.title} →
+          <Link to={`/app/curso/${course.id}/modulo/${next.id}`} className="btn-secondary max-w-full sm:max-w-[48%]">
+            <span className="truncate">{next.title} →</span>
           </Link>
         )}
       </div>

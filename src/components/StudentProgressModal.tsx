@@ -132,7 +132,7 @@ export default function StudentProgressModal({ open, onClose, student, course, o
       title={student && course ? `Progresso — ${student.full_name}` : 'Progresso do aluno'}
       size="lg"
       footer={
-        <button className="btn-secondary" onClick={onClose}>
+        <button type="button" className="btn-secondary" onClick={onClose}>
           Fechar
         </button>
       }

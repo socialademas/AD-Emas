@@ -165,7 +165,7 @@ export default function AdminCoursesPage() {
           <h1 className="text-3xl font-bold tracking-tight">Gerenciar Cursos</h1>
           <p className="mt-1 text-sm text-slate-400">Crie cursos, configure capa/instrutor e acesse módulos, aulas e matrículas.</p>
         </div>
-        <button className="btn-primary" onClick={openCreate}>
+        <button type="button" className="btn-primary" onClick={openCreate}>
           <Plus className="h-4 w-4" /> Novo Curso
         </button>
       </div>
@@ -218,17 +218,30 @@ export default function AdminCoursesPage() {
                   <Link to={`/admin/cursos/${c.id}`} className="btn-primary btn-sm flex-1">
                     <Settings2 className="h-4 w-4" /> Conteúdo e Alunos
                   </Link>
-                  <button className="btn-secondary btn-sm" onClick={() => openEdit(c)} title="Editar curso">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => openEdit(c)}
+                    title="Editar curso"
+                  >
                     <Pencil className="h-3.5 w-3.5" /> Editar
                   </button>
                   <button
+                    type="button"
                     className="btn-secondary btn-sm"
                     onClick={() => void toggleHidden(c)}
+                    aria-label={c.is_hidden ? `Exibir curso ${c.title}` : `Ocultar curso ${c.title}`}
                     title={c.is_hidden ? 'Exibir para alunos' : 'Ocultar para alunos'}
                   >
                     {c.is_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                   </button>
-                  <button className="btn-danger btn-sm" onClick={() => void deleteCourse(c)} title="Excluir curso">
+                  <button
+                    type="button"
+                    className="btn-danger btn-sm"
+                    onClick={() => void deleteCourse(c)}
+                    aria-label={`Excluir curso ${c.title}`}
+                    title="Excluir curso"
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -249,7 +262,7 @@ export default function AdminCoursesPage() {
               Cancelar
             </button>
             <button type="submit" form="course-form" className="btn-primary" disabled={saving}>
-              {saving && <Spinner className="h-4 w-4 text-white" />}
+              {saving && <Spinner className="h-4 w-4 text-current" />}
               Salvar curso
             </button>
           </>
@@ -257,8 +270,11 @@ export default function AdminCoursesPage() {
       >
         <form id="course-form" onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="label">Título do curso *</label>
+            <label className="label" htmlFor="course-title">
+              Título do curso *
+            </label>
             <input
+              id="course-title"
               className="input"
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -267,8 +283,11 @@ export default function AdminCoursesPage() {
             />
           </div>
           <div>
-            <label className="label">Descrição</label>
+            <label className="label" htmlFor="course-description">
+              Descrição
+            </label>
             <textarea
+              id="course-description"
               className="input min-h-[90px]"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -277,8 +296,11 @@ export default function AdminCoursesPage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="label">Instrutor</label>
+              <label className="label" htmlFor="course-instructor">
+                Instrutor
+              </label>
               <input
+                id="course-instructor"
                 className="input"
                 value={form.instructor_name}
                 onChange={(e) => setForm({ ...form, instructor_name: e.target.value })}
@@ -286,8 +308,11 @@ export default function AdminCoursesPage() {
               />
             </div>
             <div>
-              <label className="label">URL da capa (16:9)</label>
+              <label className="label" htmlFor="course-thumbnail">
+                URL da capa (16:9)
+              </label>
               <input
+                id="course-thumbnail"
                 className="input"
                 value={form.thumbnail_url}
                 onChange={(e) => setForm({ ...form, thumbnail_url: e.target.value })}

@@ -81,7 +81,7 @@ export function initials(name: string | null | undefined): string {
 export function assetUrl(path: string | null | undefined): string {
   if (!path) return '';
   if (/^(https?:|data:|blob:)/i.test(path)) return path;
-  const base = import.meta.env.BASE_URL || '/';
+  const base = import.meta.env?.BASE_URL || '/';
   if (path.startsWith('/') && base !== '/' && !path.startsWith(base)) {
     return `${base.replace(/\/$/, '')}${path}`;
   }
@@ -90,7 +90,7 @@ export function assetUrl(path: string | null | undefined): string {
 
 /** Monta URL absoluta da rota respeitando o subdiretório do GitHub Pages. */
 export function appUrl(route: string): string {
-  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+  const base = (import.meta.env?.BASE_URL || '/').replace(/\/$/, '');
   const clean = route.startsWith('/') ? route : `/${route}`;
   return `${window.location.origin}${base}${clean}`;
 }

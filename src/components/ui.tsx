@@ -1,16 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
 
 /* ----------------------------- Spinner ----------------------------- */
 
-export function Spinner({ className = 'h-5 w-5' }: { className?: string }) {
-  return <Loader2 className={`animate-spin text-sky-400 ${className}`} aria-label="Carregando" />;
+export function Spinner({ className = 'h-5 w-5 text-sky-400' }: { className?: string }) {
+  return <Loader2 className={`animate-spin ${className}`} aria-label="Carregando" />;
 }
 
 export function FullPageSpinner() {
   return (
     <div className="grid min-h-dvh place-items-center bg-navy-900">
-      <Spinner className="h-8 w-8" />
+      <Spinner className="h-8 w-8 text-sky-400" />
     </div>
   );
 }
@@ -18,7 +18,7 @@ export function FullPageSpinner() {
 export function PageLoader() {
   return (
     <div className="grid min-h-[40vh] place-items-center">
-      <Spinner className="h-7 w-7" />
+      <Spinner className="h-7 w-7 text-sky-400" />
     </div>
   );
 }
@@ -44,7 +44,7 @@ export function Alert({
   return (
     <div className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm ${styles} ${className}`} role="alert">
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1 break-words">{children}</div>
     </div>
   );
 }
@@ -56,12 +56,15 @@ export function EmptyState({ icon, title, children }: { icon?: ReactNode; title:
     <div className="card flex flex-col items-center px-6 py-12 text-center">
       {icon && <div className="mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-sky-500/10 text-sky-300">{icon}</div>}
       <h3 className="text-lg font-semibold">{title}</h3>
-      {children && <div className="mt-1.5 max-w-md text-sm text-slate-400">{children}</div>}
+      {children && <div className="mt-1.5 max-w-md text-sm text-slate-300">{children}</div>}
     </div>
   );
 }
 
 /* ----------------------------- Modal ------------------------------- */
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Modal({
   open,
@@ -78,18 +81,64 @@ export function Modal({
   footer?: ReactNode;
   size?: 'md' | 'lg' | 'xl';
 }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current();
-    document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
+    const previousFocus = document.activeElement as HTMLElement | null;
+
+    const focusInitial = () => {
+      const root = dialogRef.current;
+      if (!root) return;
+      const firstInput = root.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled])');
+      if (firstInput) {
+        firstInput.focus();
+        return;
+      }
+      const focusables = root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (focusables.length > 0) focusables[0].focus();
+      else root.focus();
+    };
+
+    const raf = window.requestAnimationFrame(focusInitial);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const nodes = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (nodes.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
     return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      previousFocus?.focus?.();
     };
   }, [open]);
 
@@ -97,19 +146,32 @@ export function Modal({
   const width = size === 'xl' ? 'max-w-4xl' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
+      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onClose} />
       <div
-        className={`animate-fade-up relative flex max-h-[92dvh] w-full ${width} flex-col rounded-t-2xl border border-white/10 bg-navy-800 shadow-2xl sm:rounded-2xl`}
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`animate-fade-up relative flex max-h-[92dvh] w-full ${width} flex-col rounded-t-2xl border border-white/15 bg-navy-800 shadow-2xl outline-none sm:rounded-2xl`}
       >
         <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <button className="btn-ghost btn-sm" onClick={onClose} aria-label="Fechar">
+          <h2 id={titleId} className="text-lg font-semibold">
+            {title}
+          </h2>
+          <button type="button" className="btn-ghost btn-sm" onClick={onClose} aria-label="Fechar janela">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 px-5 py-3">{footer}</div>}
+        <div className="overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer && (
+          <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -166,10 +228,10 @@ export function UIProvider({ children }: { children: ReactNode }) {
           title={confirmState?.title ?? ''}
           footer={
             <>
-              <button className="btn-secondary" onClick={() => close(false)}>
+              <button type="button" className="btn-secondary" onClick={() => close(false)}>
                 Cancelar
               </button>
-              <button className={confirmState?.danger ? 'btn-danger' : 'btn-primary'} onClick={() => close(true)}>
+              <button type="button" className={confirmState?.danger ? 'btn-danger' : 'btn-primary'} onClick={() => close(true)}>
                 {confirmState?.confirmLabel ?? 'Confirmar'}
               </button>
             </>
@@ -177,7 +239,10 @@ export function UIProvider({ children }: { children: ReactNode }) {
         >
           <div className="text-sm text-slate-300">{confirmState?.message}</div>
         </Modal>
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4">
+        <div
+          className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4"
+          aria-live="polite"
+        >
           {toasts.map((t) => (
             <div
               key={t.id}
@@ -189,8 +254,14 @@ export function UIProvider({ children }: { children: ReactNode }) {
                     : 'border-sky-500/30 bg-navy-800/95 text-sky-100'
               }`}
             >
-              {t.type === 'success' ? <CheckCircle2 className="h-4 w-4" /> : t.type === 'error' ? <AlertCircle className="h-4 w-4" /> : <Info className="h-4 w-4" />}
-              {t.message}
+              {t.type === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : t.type === 'error' ? (
+                <AlertCircle className="h-4 w-4 shrink-0" />
+              ) : (
+                <Info className="h-4 w-4 shrink-0" />
+              )}
+              <span className="break-words">{t.message}</span>
             </div>
           ))}
         </div>
@@ -216,14 +287,16 @@ export function Toggle({
   disabled?: boolean;
 }) {
   return (
-    <label className={`inline-flex cursor-pointer items-center gap-2.5 text-sm ${disabled ? 'opacity-50' : ''}`}>
+    <label className={`inline-flex min-h-11 cursor-pointer items-center gap-2.5 py-1.5 text-sm ${disabled ? 'opacity-50' : ''}`}>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? 'bg-sky-500' : 'bg-white/15'}`}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 ${
+          checked ? 'bg-sky-400' : 'bg-white/20'
+        }`}
       >
         <span
           className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ease-out ${
@@ -231,7 +304,7 @@ export function Toggle({
           }`}
         />
       </button>
-      {label && <span className="text-slate-300">{label}</span>}
+      {label && <span className="text-slate-200">{label}</span>}
     </label>
   );
 }

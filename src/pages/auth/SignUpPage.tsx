@@ -7,11 +7,14 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Alert, Spinner } from '../../components/ui';
 import { isValidPhone, maskPhone } from '../../lib/format';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default function SignUpPage() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const preferredCourseId = searchParams.get('curso') ?? undefined;
+  const rawCurso = searchParams.get('curso');
+  const preferredCourseId = rawCurso && UUID_REGEX.test(rawCurso) ? rawCurso : undefined;
   const [courseTitle, setCourseTitle] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');
@@ -19,6 +22,7 @@ export default function SignUpPage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +47,16 @@ export default function SignUpPage() {
       cancelled = true;
     };
   }, [preferredCourseId]);
+
+  const nameHint =
+    touched.fullName && fullName.trim().length > 0 && fullName.trim().split(/\s+/).length < 2
+      ? 'Informe nome e sobrenome.'
+      : null;
+  const phoneHint = touched.phone && phone.length > 0 && !isValidPhone(phone) ? 'Informe DDD + número válido.' : null;
+  const passwordHint =
+    touched.password && password.length > 0 && password.length < 6 ? 'Mínimo de 6 caracteres.' : null;
+  const confirmHint =
+    touched.confirm && confirm.length > 0 && password !== confirm ? 'As senhas não conferem.' : null;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,9 +99,9 @@ export default function SignUpPage() {
     <AuthShell title="Criar conta" subtitle="Inscreva-se para acessar os cursos da plataforma">
       {courseTitle && preferredCourseId && (
         <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-100">
-          <span className="flex items-center gap-2 font-medium">
+          <span className="flex min-w-0 items-center gap-2 font-medium">
             <BookOpen className="h-4 w-4 shrink-0 text-sky-300" />
-            <span>
+            <span className="truncate">
               Inscrição de interesse: <strong className="text-white">{courseTitle}</strong>
             </span>
           </span>
@@ -113,8 +127,11 @@ export default function SignUpPage() {
             placeholder="Seu nome e sobrenome"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
+            onBlur={() => setTouched((t) => ({ ...t, fullName: true }))}
+            aria-invalid={Boolean(nameHint)}
             required
           />
+          {nameHint && <p className="mt-1 text-xs text-amber-300">{nameHint}</p>}
         </div>
         <div>
           <label className="label" htmlFor="email">
@@ -144,8 +161,11 @@ export default function SignUpPage() {
             placeholder="(83) 99999-9999"
             value={phone}
             onChange={(e) => setPhone(maskPhone(e.target.value))}
+            onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+            aria-invalid={Boolean(phoneHint)}
             required
           />
+          {phoneHint && <p className="mt-1 text-xs text-amber-300">{phoneHint}</p>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -156,23 +176,26 @@ export default function SignUpPage() {
               <input
                 id="password"
                 type={show ? 'text' : 'password'}
-                className="input pr-10"
+                className="input pr-11"
                 autoComplete="new-password"
                 placeholder="Mín. 6 caracteres"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onBlur={() => setTouched((t) => ({ ...t, password: true }))}
+                aria-invalid={Boolean(passwordHint)}
                 required
                 minLength={6}
               />
               <button
                 type="button"
-                className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-white"
+                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-slate-300 hover:text-white"
                 onClick={() => setShow((s) => !s)}
                 aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}
               >
                 {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            {passwordHint && <p className="mt-1 text-xs text-amber-300">{passwordHint}</p>}
           </div>
           <div>
             <label className="label" htmlFor="confirm">
@@ -186,16 +209,19 @@ export default function SignUpPage() {
               placeholder="Repita a senha"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
+              onBlur={() => setTouched((t) => ({ ...t, confirm: true }))}
+              aria-invalid={Boolean(confirmHint)}
               required
             />
+            {confirmHint && <p className="mt-1 text-xs text-amber-300">{confirmHint}</p>}
           </div>
         </div>
         <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
-          {loading ? <Spinner className="h-4 w-4 text-white" /> : <UserPlus className="h-4 w-4" />}
+          {loading ? <Spinner className="h-4 w-4 text-current" /> : <UserPlus className="h-4 w-4" />}
           Criar minha conta
         </button>
       </form>
-      <p className="mt-6 text-center text-sm text-slate-400">
+      <p className="mt-6 text-center text-sm text-slate-300">
         Já tem conta?{' '}
         <Link to="/login" className="font-semibold text-sky-300 hover:text-sky-200">
           Entrar

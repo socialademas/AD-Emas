@@ -12,10 +12,10 @@ export default function Footer() {
             <span className="not-italic font-medium text-sky-300">— Colossenses 3:23</span>
           </span>
         </p>
-        <div className="space-y-1 text-xs text-slate-500">
+        <div className="space-y-1 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} Plataforma de Cursos · Assembleia de Deus — Emas - PB</p>
           <p>
-            Developed by <span className="font-semibold text-sky-300/90">Nexus Desenvolvimento</span>
+            Developed by <span className="font-semibold text-sky-300">Nexus Desenvolvimento</span>
           </p>
         </div>
       </div>
