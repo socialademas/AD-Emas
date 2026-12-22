@@ -4,16 +4,24 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './contexts/AuthContext';
 import { UIProvider } from './components/ui';
+import ErrorBoundary, { tryRecoverFromChunkError } from './components/ErrorBoundary';
 import './index.css';
+
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  tryRecoverFromChunkError();
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
-      <AuthProvider>
-        <UIProvider>
-          <App />
-        </UIProvider>
-      </AuthProvider>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <AuthProvider>
+          <UIProvider>
+            <App />
+          </UIProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   </StrictMode>,
 );

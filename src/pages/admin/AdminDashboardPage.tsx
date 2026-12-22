@@ -170,7 +170,7 @@ export default function AdminDashboardPage() {
                       {u.email} {u.phone ? `· ${u.phone}` : ''}
                     </p>
                   </div>
-                  <span className="shrink-0 text-xs text-slate-500">{formatDate(u.created_at)}</span>
+                  <span className="shrink-0 text-xs text-slate-400">{formatDate(u.created_at)}</span>
                 </li>
               ))}
             </ul>

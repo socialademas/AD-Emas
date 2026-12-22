@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import ProtectedRoute, { GuestRoute } from './components/ProtectedRoute';
 import Layout from './components/Layout';
 import AdminLayout from './components/AdminLayout';
@@ -23,9 +23,18 @@ const AdminCourseDetailPage = lazy(() => import('./pages/admin/AdminCourseDetail
 const AdminStudentsPage = lazy(() => import('./pages/admin/AdminStudentsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
     <>
+      <ScrollToTop />
       {isLocalMode && <LocalModeBar />}
       <Suspense fallback={<FullPageSpinner />}>
         <Routes>

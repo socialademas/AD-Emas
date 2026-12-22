@@ -17,12 +17,21 @@ Object.defineProperty(globalThis, 'window', {
   configurable: true,
 });
 
-import { formatSeconds, initials, isValidPhone, maskPhone, parseTimeInput, whatsappLink } from '../src/lib/format.ts';
+import {
+  assetUrl,
+  formatSeconds,
+  initials,
+  isUuid,
+  isValidPhone,
+  maskPhone,
+  parseTimeInput,
+  whatsappLink,
+} from '../src/lib/format.ts';
 import { hasClip, isReleased, lessonStatus, percent, requiredSeconds, usefulDuration } from '../src/lib/progress.ts';
 import { parseVideoUrl } from '../src/lib/video.ts';
 import { localSupabaseClient, resetLocalDatabase } from '../src/lib/localSupabase.ts';
 
-describe('Formatação, Máscaras e Tempo', () => {
+describe('Formatação, Máscaras, UUID e Resolução de Assets', () => {
   it('aplica máscara BR de telefone/WhatsApp e valida dígitos', () => {
     assert.equal(maskPhone('83999991234'), '(83) 99999-1234');
     assert.equal(maskPhone('8333334444'), '(83) 3333-4444');
@@ -37,6 +46,19 @@ describe('Formatação, Máscaras e Tempo', () => {
     assert.equal(parseTimeInput('2:05'), 125);
     assert.equal(initials('Ednaldo'), 'E');
     assert.equal(initials('João da Silva'), 'JS');
+  });
+
+  it('valida UUIDs e resolve caminhos de assets para raiz (/) e GitHub Pages (/AD-Emas/)', () => {
+    assert.equal(isUuid('11111111-1111-4111-8111-111111111111'), true);
+    assert.equal(isUuid('curso-invalido'), false);
+    assert.equal(isUuid(null), false);
+
+    assert.equal(assetUrl('/assets/banner-informatica-16x9.jpg', '/'), '/assets/banner-informatica-16x9.jpg');
+    assert.equal(
+      assetUrl('/assets/banner-informatica-16x9.jpg', '/AD-Emas/'),
+      '/AD-Emas/assets/banner-informatica-16x9.jpg',
+    );
+    assert.equal(assetUrl('https://cdn.exemplo.com/capa.jpg', '/AD-Emas/'), 'https://cdn.exemplo.com/capa.jpg');
   });
 });
 
@@ -75,8 +97,8 @@ describe('Regra dos 50%, Recorte de Intervalo e Estados de Aula', () => {
   });
 });
 
-describe('Parser de URLs de Vídeo (YouTube, Vimeo, MP4 e Drive)', () => {
-  it('identifica YouTube watch, youtu.be, iframe colado, Vimeo e MP4 nativo', () => {
+describe('Parser de URLs de Vídeo (YouTube, Vimeo, MP4 e Google Drive)', () => {
+  it('identifica YouTube watch, youtu.be, iframe colado, Vimeo, Drive e MP4 nativo', () => {
     assert.deepEqual(parseVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), {
       kind: 'youtube',
       id: 'dQw4w9WgXcQ',
@@ -94,6 +116,10 @@ describe('Parser de URLs de Vídeo (YouTube, Vimeo, MP4 e Drive)', () => {
       id: '123456789',
       hash: undefined,
     });
+    assert.deepEqual(parseVideoUrl('https://drive.google.com/file/d/ABC123XYZ/view'), {
+      kind: 'iframe',
+      src: 'https://drive.google.com/file/d/ABC123XYZ/preview',
+    });
     assert.deepEqual(parseVideoUrl('https://cdn.exemplo.com/aula01.mp4'), {
       kind: 'native',
       src: 'https://cdn.exemplo.com/aula01.mp4',
@@ -101,7 +127,7 @@ describe('Parser de URLs de Vídeo (YouTube, Vimeo, MP4 e Drive)', () => {
   });
 });
 
-describe('Fluxos E2E de Segurança, RLS, Progresso e Exclusão de Conta', () => {
+describe('Fluxos E2E de Segurança, RLS, Progresso, Cascata e Exclusão de Conta', () => {
   beforeEach(() => {
     memoryStore.clear();
     resetLocalDatabase();
@@ -122,7 +148,6 @@ describe('Fluxos E2E de Segurança, RLS, Progresso e Exclusão de Conta', () => 
   });
 
   it('bloqueia elevação de role por aluno, valida regra dos 50% e permite excluir própria conta', async () => {
-    // Cadastro com curso de interesse
     const courseId = '11111111-1111-4111-8111-111111111111';
     const signUpRes = await localSupabaseClient.auth.signUp({
       email: 'teste.e2e@ademas.com',
@@ -147,12 +172,18 @@ describe('Fluxos E2E de Segurança, RLS, Progresso e Exclusão de Conta', () => 
 
     const premature = await localSupabaseClient
       .from('lesson_progress')
-      .upsert({ user_id: studentId, lesson_id: clippedLessonId, watched_seconds: 2, completed: true }, { onConflict: 'user_id,lesson_id' });
+      .upsert(
+        { user_id: studentId, lesson_id: clippedLessonId, watched_seconds: 2, completed: true },
+        { onConflict: 'user_id,lesson_id' },
+      );
     assert.notEqual(premature.error, null, 'Deve bloquear conclusão antes de 50%');
 
     const validDone = await localSupabaseClient
       .from('lesson_progress')
-      .upsert({ user_id: studentId, lesson_id: clippedLessonId, watched_seconds: 4, completed: true }, { onConflict: 'user_id,lesson_id' });
+      .upsert(
+        { user_id: studentId, lesson_id: clippedLessonId, watched_seconds: 4, completed: true },
+        { onConflict: 'user_id,lesson_id' },
+      );
     assert.equal(validDone.error, null, 'Deve permitir conclusão ao atingir 50%');
 
     // Aula bloqueada não pode ser lida diretamente
@@ -173,6 +204,49 @@ describe('Fluxos E2E de Segurança, RLS, Progresso e Exclusão de Conta', () => 
       password: '123456',
     });
     assert.notEqual(afterDel.error, null);
+  });
+
+  it('desativa/reativa conta de aluno e remove módulos/aulas em cascata ao excluir curso', async () => {
+    await localSupabaseClient.auth.signInWithPassword({ email: 'admin@ademas.com', password: 'admin123' });
+
+    const studentId = '00000000-0000-4000-8000-000000000002';
+    await localSupabaseClient.rpc('admin_set_user_active', { p_user_id: studentId, p_active: false });
+
+    const blockedLogin = await localSupabaseClient.auth.signInWithPassword({
+      email: 'aluno@ademas.com',
+      password: 'aluno123',
+    });
+    assert.notEqual(blockedLogin.error, null, 'Aluno desativado não deve autenticar');
+
+    // Reativa e testa exclusão em cascata de curso temporário
+    await localSupabaseClient.auth.signInWithPassword({ email: 'admin@ademas.com', password: 'admin123' });
+    await localSupabaseClient.rpc('admin_set_user_active', { p_user_id: studentId, p_active: true });
+
+    const { data: createdCourse } = await localSupabaseClient
+      .from('courses')
+      .insert({ title: '[TESTE] Curso Temp', is_hidden: true })
+      .select()
+      .single();
+    const cid = (createdCourse as { id: string }).id;
+
+    const { data: createdMod } = await localSupabaseClient
+      .from('modules')
+      .insert({ course_id: cid, title: 'Mod Temp', order_index: 0 })
+      .select()
+      .single();
+    const mid = (createdMod as { id: string }).id;
+
+    await localSupabaseClient.from('lessons').insert({
+      module_id: mid,
+      title: 'Aula Temp',
+      duration_seconds: 60,
+      release_mode: 'unlocked',
+    });
+
+    await localSupabaseClient.from('courses').delete().eq('id', cid);
+
+    const { data: leftMods } = await localSupabaseClient.from('modules').select('*').eq('course_id', cid);
+    assert.equal((leftMods as unknown[]).length, 0, 'Módulos devem ser removidos em cascata');
   });
 
   it('impede que o único administrador ativo exclua a própria conta', async () => {

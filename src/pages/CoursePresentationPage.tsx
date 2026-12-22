@@ -25,7 +25,7 @@ import Logo from '../components/Logo';
 import Footer from '../components/Footer';
 import { HiddenBadge } from '../components/Badges';
 import { Alert, EmptyState } from '../components/ui';
-import { assetUrl } from '../lib/format';
+import { assetUrl, isUuid } from '../lib/format';
 
 /* =====================================================================
  * CONFIGURAÇÃO EDITÁVEL ESPECÍFICA DO CURSO DE INFORMÁTICA
@@ -71,8 +71,9 @@ export default function CoursePresentationPage() {
 
   useEffect(() => {
     if (authLoading) return;
-    if (!courseId) {
+    if (!isUuid(courseId)) {
       setCourse(null);
+      setModules([]);
       setLoading(false);
       return;
     }
@@ -144,6 +145,14 @@ export default function CoursePresentationPage() {
       cancelled = true;
     };
   }, [courseId, user, isAdmin, authLoading]);
+
+  useEffect(() => {
+    const defaultTitle = 'Plataforma de Cursos — Assembleia de Deus — Emas - PB';
+    document.title = course ? `${course.title} — Assembleia de Deus — Emas - PB` : defaultTitle;
+    return () => {
+      document.title = defaultTitle;
+    };
+  }, [course]);
 
   const isInformatica = course ? isInformaticaCourse(course.title) : false;
   const avisos = isInformatica ? AVISOS_CURSO_INFORMATICA : [];

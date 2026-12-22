@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import type { Course, LessonOutline, LessonProgress, Module } from '../types/database';
 import { completedCount, percent } from '../lib/progress';
+import { isUuid } from '../lib/format';
 
 export interface ModuleWithLessons extends Module {
   lessons: LessonOutline[];
@@ -33,6 +34,14 @@ export function useCourseData(courseId: string | undefined) {
 
   const load = useCallback(async () => {
     if (!courseId || !user) return;
+    if (!isUuid(courseId)) {
+      setCourse(null);
+      setModules([]);
+      setLessons([]);
+      setProgress([]);
+      setLoading(false);
+      return;
+    }
     setError(null);
     try {
       const [c, m, l, enr] = await Promise.all([

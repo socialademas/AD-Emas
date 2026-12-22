@@ -77,11 +77,17 @@ export function initials(name: string | null | undefined): string {
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string | null | undefined): value is string {
+  return Boolean(value && UUID_PATTERN.test(value.trim()));
+}
+
 /** Resolve caminhos locais '/assets/...' respeitando BASE_URL (ex.: '/AD-Emas/' no GitHub Pages). */
-export function assetUrl(path: string | null | undefined): string {
+export function assetUrl(path: string | null | undefined, baseOverride?: string): string {
   if (!path) return '';
   if (/^(https?:|data:|blob:)/i.test(path)) return path;
-  const base = import.meta.env?.BASE_URL || '/';
+  const base = baseOverride ?? import.meta.env?.BASE_URL ?? '/';
   if (path.startsWith('/') && base !== '/' && !path.startsWith(base)) {
     return `${base.replace(/\/$/, '')}${path}`;
   }

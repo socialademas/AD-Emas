@@ -5,16 +5,14 @@ import AuthShell from './AuthShell';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { Alert, Spinner } from '../../components/ui';
-import { isValidPhone, maskPhone } from '../../lib/format';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { isUuid, isValidPhone, maskPhone } from '../../lib/format';
 
 export default function SignUpPage() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const rawCurso = searchParams.get('curso');
-  const preferredCourseId = rawCurso && UUID_REGEX.test(rawCurso) ? rawCurso : undefined;
+  const preferredCourseId = isUuid(rawCurso) ? rawCurso : undefined;
   const [courseTitle, setCourseTitle] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');

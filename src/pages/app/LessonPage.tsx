@@ -12,7 +12,7 @@ import LessonList from '../../components/LessonList';
 import { HiddenBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { hasClip, lessonStatus, lockReason, requiredSeconds, usefulDuration } from '../../lib/progress';
-import { formatSeconds } from '../../lib/format';
+import { formatSeconds, isUuid } from '../../lib/format';
 
 const SAVE_INTERVAL_MS = 10_000;
 
@@ -40,7 +40,11 @@ export default function LessonPage() {
 
   // carrega a aula completa (com link do vídeo). RLS só devolve se liberada (ou admin).
   useEffect(() => {
-    if (!lessonId) return;
+    if (!lessonId || !isUuid(lessonId)) {
+      setLesson(null);
+      setLessonLoading(false);
+      return;
+    }
     let cancelled = false;
     setLessonLoading(true);
     setLesson(null);
