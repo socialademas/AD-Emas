@@ -4,7 +4,23 @@ import { AlertTriangle, KeyRound, Save, Trash2, UserCircle } from 'lucide-react'
 import { supabase } from '../../lib/supabase';
 import { translateAuthError, useAuth } from '../../contexts/AuthContext';
 import { Alert, Modal, Spinner, useToast } from '../../components/ui';
-import { formatDate, initials, isValidPhone, maskPhone } from '../../lib/format';
+import {
+  formatDate,
+  initials,
+  isoDateToBr,
+  isValidPhone,
+  maskBirthDate,
+  maskPhone,
+  normalizeCourseGoal,
+  validateBirthDate,
+} from '../../lib/format';
+import {
+  COMPUTER_KNOWLEDGE_OPTIONS,
+  COURSE_GOAL_MAX_LENGTH,
+  EDUCATION_LEVEL_OPTIONS,
+  type ComputerKnowledgeLevel,
+  type EducationLevel,
+} from '../../types/database';
 
 export default function ProfilePage() {
   const { profile, user, refreshProfile, deleteOwnAccount } = useAuth();
@@ -13,6 +29,10 @@ export default function ProfilePage() {
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [educationLevel, setEducationLevel] = useState<EducationLevel | ''>('');
+  const [computerKnowledgeLevel, setComputerKnowledgeLevel] = useState<ComputerKnowledgeLevel | ''>('');
+  const [courseGoal, setCourseGoal] = useState('');
   const [saving, setSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -30,6 +50,10 @@ export default function ProfilePage() {
     if (profile) {
       setFullName(profile.full_name ?? '');
       setPhone(maskPhone(profile.phone ?? ''));
+      setBirthDate(isoDateToBr(profile.birth_date));
+      setEducationLevel(profile.education_level ?? '');
+      setComputerKnowledgeLevel(profile.computer_knowledge_level ?? '');
+      setCourseGoal(profile.course_goal ?? '');
     }
   }, [profile]);
 
@@ -37,15 +61,38 @@ export default function ProfilePage() {
     e.preventDefault();
     if (!profile) return;
     setProfileError(null);
-    if (fullName.trim().length < 3) return setProfileError('Informe seu nome completo.');
+    if (fullName.trim().split(/\s+/).length < 2) return setProfileError('Informe seu nome completo (nome e sobrenome).');
     if (!isValidPhone(phone)) return setProfileError('Informe um telefone/WhatsApp válido com DDD.');
+
+    const parsedBirth = validateBirthDate(birthDate);
+    if (parsedBirth.error || !parsedBirth.iso) {
+      return setProfileError(parsedBirth.error ?? 'Informe uma data de nascimento válida.');
+    }
+    if (!educationLevel) return setProfileError('Selecione seu nível de escolaridade.');
+    if (!computerKnowledgeLevel) return setProfileError('Selecione seu nível de conhecimento em informática.');
+
     setSaving(true);
-    const { error } = await supabase.from('profiles').update({ full_name: fullName.trim(), phone }).eq('id', profile.id);
+    const payload = {
+      full_name: fullName.trim(),
+      phone,
+      birth_date: parsedBirth.iso,
+      education_level: educationLevel,
+      computer_knowledge_level: computerKnowledgeLevel,
+      course_goal: normalizeCourseGoal(courseGoal, COURSE_GOAL_MAX_LENGTH),
+    };
+
+    const { error } = await supabase.from('profiles').update(payload).eq('id', profile.id);
     if (!error) {
-      await supabase.auth.updateUser({ data: { full_name: fullName.trim(), phone } });
+      await supabase.auth.updateUser({ data: payload });
       await refreshProfile();
       toast('success', 'Dados atualizados!');
-    } else setProfileError(error.message);
+    } else if (error.code === '42703') {
+      setProfileError(
+        'O campo "Objetivo com o curso" ainda não está disponível no banco de dados. Peça à administração para aplicar a atualização.',
+      );
+    } else {
+      setProfileError(error.message);
+    }
     setSaving(false);
   };
 
@@ -115,8 +162,16 @@ export default function ProfilePage() {
             <label className="label" htmlFor="name">
               Nome completo
             </label>
-            <input id="name" className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" />
+            <input
+              id="name"
+              className="input"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              autoComplete="name"
+              required
+            />
           </div>
+
           <div>
             <label className="label" htmlFor="email">
               E-mail
@@ -124,6 +179,7 @@ export default function ProfilePage() {
             <input id="email" className="input" value={user?.email ?? ''} disabled />
             <p className="mt-1 text-xs text-slate-400">Para alterar o e-mail, fale com a administração.</p>
           </div>
+
           <div>
             <label className="label" htmlFor="phone">
               Telefone / WhatsApp
@@ -136,7 +192,88 @@ export default function ProfilePage() {
               value={phone}
               onChange={(e) => setPhone(maskPhone(e.target.value))}
               placeholder="(83) 99999-9999"
+              required
             />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="profile-birth-date">
+              Data de nascimento
+            </label>
+            <input
+              id="profile-birth-date"
+              type="text"
+              inputMode="numeric"
+              className="input"
+              autoComplete="bday"
+              value={birthDate}
+              onChange={(e) => setBirthDate(maskBirthDate(e.target.value))}
+              placeholder="DD/MM/AAAA"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="profile-education">
+              Nível de escolaridade
+            </label>
+            <select
+              id="profile-education"
+              className="input"
+              value={educationLevel}
+              onChange={(e) => setEducationLevel(e.target.value as EducationLevel)}
+              required
+            >
+              <option value="" disabled>
+                Selecione...
+              </option>
+              {EDUCATION_LEVEL_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="profile-computer-knowledge">
+              Nível de conhecimento em informática
+            </label>
+            <select
+              id="profile-computer-knowledge"
+              className="input"
+              value={computerKnowledgeLevel}
+              onChange={(e) => setComputerKnowledgeLevel(e.target.value as ComputerKnowledgeLevel)}
+              required
+            >
+              <option value="" disabled>
+                Selecione...
+              </option>
+              {COMPUTER_KNOWLEDGE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="profile-course-goal">
+              O que você espera aprender ou alcançar com este curso? (opcional)
+            </label>
+            <textarea
+              id="profile-course-goal"
+              className="input min-h-[4.5rem] resize-y py-2.5 leading-relaxed"
+              rows={3}
+              maxLength={COURSE_GOAL_MAX_LENGTH}
+              placeholder="Ex.: conseguir um emprego, usar no dia a dia, ajudar na escola..."
+              value={courseGoal}
+              onChange={(e) => setCourseGoal(e.target.value.slice(0, COURSE_GOAL_MAX_LENGTH))}
+              aria-describedby="profile-course-goal-counter"
+            />
+            <p id="profile-course-goal-counter" className="mt-1 text-right text-xs text-slate-400" aria-live="polite">
+              {courseGoal.length}/{COURSE_GOAL_MAX_LENGTH}
+            </p>
           </div>
         </div>
         <div className="mt-5 flex justify-end">
@@ -156,13 +293,27 @@ export default function ProfilePage() {
             <label className="label" htmlFor="np">
               Nova senha
             </label>
-            <input id="np" type="password" className="input" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input
+              id="np"
+              type="password"
+              className="input"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
           <div>
             <label className="label" htmlFor="nc">
               Confirmar nova senha
             </label>
-            <input id="nc" type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <input
+              id="nc"
+              type="password"
+              className="input"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
           </div>
         </div>
         <div className="mt-5 flex justify-end">

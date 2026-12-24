@@ -5,7 +5,14 @@ import AuthShell from './AuthShell';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { Alert, Spinner } from '../../components/ui';
-import { isUuid, isValidPhone, maskPhone } from '../../lib/format';
+import { isUuid, isValidPhone, maskBirthDate, maskPhone, validateBirthDate } from '../../lib/format';
+import {
+  COMPUTER_KNOWLEDGE_OPTIONS,
+  COURSE_GOAL_MAX_LENGTH,
+  EDUCATION_LEVEL_OPTIONS,
+  type ComputerKnowledgeLevel,
+  type EducationLevel,
+} from '../../types/database';
 
 export default function SignUpPage() {
   const { signUp } = useAuth();
@@ -18,6 +25,10 @@ export default function SignUpPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [educationLevel, setEducationLevel] = useState<EducationLevel | ''>('');
+  const [computerKnowledgeLevel, setComputerKnowledgeLevel] = useState<ComputerKnowledgeLevel | ''>('');
+  const [courseGoal, setCourseGoal] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -51,6 +62,13 @@ export default function SignUpPage() {
       ? 'Informe nome e sobrenome.'
       : null;
   const phoneHint = touched.phone && phone.length > 0 && !isValidPhone(phone) ? 'Informe DDD + número válido.' : null;
+  const birthDateValidation = validateBirthDate(birthDate);
+  const birthDateHint = touched.birthDate && birthDate.length > 0 ? birthDateValidation.error : null;
+  const educationHint = touched.educationLevel && !educationLevel ? 'Selecione seu nível de escolaridade.' : null;
+  const computerHint =
+    touched.computerKnowledgeLevel && !computerKnowledgeLevel
+      ? 'Selecione seu nível de conhecimento em informática.'
+      : null;
   const passwordHint =
     touched.password && password.length > 0 && password.length < 6 ? 'Mínimo de 6 caracteres.' : null;
   const confirmHint =
@@ -61,12 +79,29 @@ export default function SignUpPage() {
     setError(null);
     if (fullName.trim().split(/\s+/).length < 2) return setError('Informe seu nome completo (nome e sobrenome).');
     if (!isValidPhone(phone)) return setError('Informe um telefone/WhatsApp válido com DDD.');
+
+    const parsedBirth = validateBirthDate(birthDate);
+    if (parsedBirth.error || !parsedBirth.iso) {
+      return setError(parsedBirth.error ?? 'Informe uma data de nascimento válida.');
+    }
+    if (!educationLevel) return setError('Selecione seu nível de escolaridade.');
+    if (!computerKnowledgeLevel) return setError('Selecione seu nível de conhecimento em informática.');
     if (password.length < 6) return setError('A senha deve ter pelo menos 6 caracteres.');
     if (password !== confirm) return setError('As senhas não conferem.');
 
     setLoading(true);
     try {
-      const { needsConfirmation } = await signUp({ fullName, email, password, phone, preferredCourseId });
+      const { needsConfirmation } = await signUp({
+        fullName,
+        email,
+        password,
+        phone,
+        birthDateIso: parsedBirth.iso,
+        educationLevel,
+        computerKnowledgeLevel,
+        courseGoal,
+        preferredCourseId,
+      });
       if (needsConfirmation) setDone(true);
       else navigate('/app', { replace: true });
     } catch (err) {
@@ -131,6 +166,7 @@ export default function SignUpPage() {
           />
           {nameHint && <p className="mt-1 text-xs text-amber-300">{nameHint}</p>}
         </div>
+
         <div>
           <label className="label" htmlFor="email">
             E-mail
@@ -146,6 +182,7 @@ export default function SignUpPage() {
             required
           />
         </div>
+
         <div>
           <label className="label" htmlFor="phone">
             Telefone / WhatsApp
@@ -165,6 +202,98 @@ export default function SignUpPage() {
           />
           {phoneHint && <p className="mt-1 text-xs text-amber-300">{phoneHint}</p>}
         </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="birth-date">
+              Data de nascimento
+            </label>
+            <input
+              id="birth-date"
+              type="text"
+              inputMode="numeric"
+              className="input"
+              autoComplete="bday"
+              placeholder="DD/MM/AAAA"
+              value={birthDate}
+              onChange={(e) => setBirthDate(maskBirthDate(e.target.value))}
+              onBlur={() => setTouched((t) => ({ ...t, birthDate: true }))}
+              aria-invalid={Boolean(birthDateHint)}
+              required
+            />
+            {birthDateHint && <p className="mt-1 text-xs text-amber-300">{birthDateHint}</p>}
+          </div>
+
+          <div>
+            <label className="label" htmlFor="education-level">
+              Nível de escolaridade
+            </label>
+            <select
+              id="education-level"
+              className="input"
+              value={educationLevel}
+              onChange={(e) => setEducationLevel(e.target.value as EducationLevel)}
+              onBlur={() => setTouched((t) => ({ ...t, educationLevel: true }))}
+              aria-invalid={Boolean(educationHint)}
+              required
+            >
+              <option value="" disabled>
+                Selecione...
+              </option>
+              {EDUCATION_LEVEL_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            {educationHint && <p className="mt-1 text-xs text-amber-300">{educationHint}</p>}
+          </div>
+        </div>
+
+        <div>
+          <label className="label" htmlFor="computer-knowledge">
+            Nível de conhecimento em informática
+          </label>
+          <select
+            id="computer-knowledge"
+            className="input"
+            value={computerKnowledgeLevel}
+            onChange={(e) => setComputerKnowledgeLevel(e.target.value as ComputerKnowledgeLevel)}
+            onBlur={() => setTouched((t) => ({ ...t, computerKnowledgeLevel: true }))}
+            aria-invalid={Boolean(computerHint)}
+            required
+          >
+            <option value="" disabled>
+              Selecione...
+            </option>
+            {COMPUTER_KNOWLEDGE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {computerHint && <p className="mt-1 text-xs text-amber-300">{computerHint}</p>}
+        </div>
+
+        <div>
+          <label className="label" htmlFor="course-goal">
+            O que você espera aprender ou alcançar com este curso? (opcional)
+          </label>
+          <textarea
+            id="course-goal"
+            className="input min-h-[4.5rem] resize-y py-2.5 leading-relaxed"
+            rows={3}
+            maxLength={COURSE_GOAL_MAX_LENGTH}
+            placeholder="Ex.: conseguir um emprego, usar no dia a dia, ajudar na escola..."
+            value={courseGoal}
+            onChange={(e) => setCourseGoal(e.target.value.slice(0, COURSE_GOAL_MAX_LENGTH))}
+            aria-describedby="course-goal-counter"
+          />
+          <p id="course-goal-counter" className="mt-1 text-right text-xs text-slate-400" aria-live="polite">
+            {courseGoal.length}/{COURSE_GOAL_MAX_LENGTH}
+          </p>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="password">
@@ -214,6 +343,7 @@ export default function SignUpPage() {
             {confirmHint && <p className="mt-1 text-xs text-amber-300">{confirmHint}</p>}
           </div>
         </div>
+
         <button type="submit" className="btn-primary w-full py-3" disabled={loading}>
           {loading ? <Spinner className="h-4 w-4 text-current" /> : <UserPlus className="h-4 w-4" />}
           Criar minha conta

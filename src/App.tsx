@@ -21,6 +21,7 @@ const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage')
 const AdminCoursesPage = lazy(() => import('./pages/admin/AdminCoursesPage'));
 const AdminCourseDetailPage = lazy(() => import('./pages/admin/AdminCourseDetailPage'));
 const AdminStudentsPage = lazy(() => import('./pages/admin/AdminStudentsPage'));
+const AdminEnrollmentRequestsPage = lazy(() => import('./pages/admin/AdminEnrollmentRequestsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function ScrollToTop() {
@@ -62,6 +63,7 @@ export default function App() {
               <Route index element={<AdminDashboardPage />} />
               <Route path="cursos" element={<AdminCoursesPage />} />
               <Route path="cursos/:courseId" element={<AdminCourseDetailPage />} />
+              <Route path="solicitacoes" element={<AdminEnrollmentRequestsPage />} />
               <Route path="alunos" element={<AdminStudentsPage />} />
             </Route>
           </Route>

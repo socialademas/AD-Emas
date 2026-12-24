@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Layers, PlaySquare, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, ClipboardCheck, Layers, PlaySquare, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import type { Course, Profile } from '../../types/database';
 import { Alert, PageLoader } from '../../components/ui';
@@ -12,10 +12,11 @@ interface Stats {
   modules: number;
   lessons: number;
   students: number;
+  pendingRequests: number;
 }
 
 export default function AdminDashboardPage() {
-  const [stats, setStats] = useState<Stats>({ courses: 0, modules: 0, lessons: 0, students: 0 });
+  const [stats, setStats] = useState<Stats>({ courses: 0, modules: 0, lessons: 0, students: 0, pendingRequests: 0 });
   const [recentStudents, setRecentStudents] = useState<Profile[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,11 +26,12 @@ export default function AdminDashboardPage() {
     let cancelled = false;
     (async () => {
       try {
-        const [cCount, mCount, lCount, sCount, recentRes, coursesRes] = await Promise.all([
+        const [cCount, mCount, lCount, sCount, pendingCountRes, recentRes, coursesRes] = await Promise.all([
           supabase.from('courses').select('*', { count: 'exact', head: true }),
           supabase.from('modules').select('*', { count: 'exact', head: true }),
           supabase.from('lessons').select('*', { count: 'exact', head: true }),
           supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'student'),
+          supabase.from('enrollments').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
           supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(6),
           supabase.from('courses').select('*').order('created_at', { ascending: false }).limit(6),
         ]);
@@ -47,6 +49,7 @@ export default function AdminDashboardPage() {
             modules: mCount.count ?? 0,
             lessons: lCount.count ?? 0,
             students: sCount.count ?? 0,
+            pendingRequests: pendingCountRes.error ? 0 : (pendingCountRes.count ?? 0),
           });
           setRecentStudents((recentRes.data ?? []) as Profile[]);
           setCourses((coursesRes.data ?? []) as Course[]);
@@ -80,6 +83,14 @@ export default function AdminDashboardPage() {
           <p className="mt-1 text-sm text-slate-400">Visão geral dos cursos, conteúdos e alunos cadastrados.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link to="/admin/solicitacoes" className="btn-secondary">
+            <ClipboardCheck className="h-4 w-4" /> Solicitações
+            {stats.pendingRequests > 0 && (
+              <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-xs font-bold text-amber-200">
+                {stats.pendingRequests}
+              </span>
+            )}
+          </Link>
           <Link to="/admin/cursos" className="btn-primary">
             <BookOpen className="h-4 w-4" /> Gerenciar Cursos
           </Link>

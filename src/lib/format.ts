@@ -100,3 +100,104 @@ export function appUrl(route: string): string {
   const clean = route.startsWith('/') ? route : `/${route}`;
   return `${window.location.origin}${base}${clean}`;
 }
+
+/* ------------------ Data de Nascimento e Rótulos de Perfil ------------------ */
+
+/** Máscara de data BR: DD/MM/AAAA */
+export function maskBirthDate(value: string): string {
+  const d = value.replace(/\D/g, '').slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+}
+
+/** Converte "YYYY-MM-DD" para "DD/MM/AAAA" sem deslocamento de fuso horário. */
+export function isoDateToBr(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const m = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/**
+ * Valida data de nascimento em "DD/MM/AAAA" (ou "YYYY-MM-DD"):
+ * - data real do calendário (inclui anos bissextos)
+ * - ano >= 1920
+ * - não pode estar no futuro
+ */
+export function validateBirthDate(input: string): { iso: string | null; error: string | null } {
+  const v = input.trim();
+  if (!v) return { iso: null, error: 'Informe sua data de nascimento.' };
+
+  let day: number;
+  let month: number;
+  let year: number;
+
+  const brMatch = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const isoMatch = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (brMatch) {
+    day = Number.parseInt(brMatch[1], 10);
+    month = Number.parseInt(brMatch[2], 10);
+    year = Number.parseInt(brMatch[3], 10);
+  } else if (isoMatch) {
+    year = Number.parseInt(isoMatch[1], 10);
+    month = Number.parseInt(isoMatch[2], 10);
+    day = Number.parseInt(isoMatch[3], 10);
+  } else {
+    return { iso: null, error: 'Informe a data de nascimento completa (DD/MM/AAAA).' };
+  }
+
+  if (year < 1920) {
+    return { iso: null, error: 'Informe um ano de nascimento válido (a partir de 1920).' };
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return { iso: null, error: 'Data de nascimento inválida.' };
+  }
+
+  const candidate = new Date(year, month - 1, day);
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  ) {
+    return { iso: null, error: 'Data de nascimento inválida.' };
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (candidate.getTime() > today.getTime()) {
+    return { iso: null, error: 'A data de nascimento não pode ser no futuro.' };
+  }
+
+  return { iso: `${year}-${pad(month)}-${pad(day)}`, error: null };
+}
+
+const EDU_LABELS: Record<string, string> = {
+  nenhum: 'Nenhum',
+  fundamental: 'Fundamental',
+  medio: 'Médio',
+  superior: 'Superior',
+};
+
+const COMP_LABELS: Record<string, string> = {
+  nenhum: 'Nenhum',
+  basico: 'Básico',
+  intermediario: 'Intermediário',
+  avancado: 'Avançado',
+};
+
+export function educationLevelLabel(value: string | null | undefined): string {
+  return (value && EDU_LABELS[value]) || '—';
+}
+
+export function computerKnowledgeLabel(value: string | null | undefined): string {
+  return (value && COMP_LABELS[value]) || '—';
+}
+
+/** Normaliza o "Objetivo com o curso": apara espaços, limita a 300 caracteres e converte vazio em null. */
+export function normalizeCourseGoal(value: string | null | undefined, max = 300): string | null {
+  const trimmed = (value ?? '').trim().slice(0, max).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}

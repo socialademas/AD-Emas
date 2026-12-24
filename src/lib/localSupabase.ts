@@ -1,6 +1,8 @@
 import type { Session, User } from '@supabase/supabase-js';
 import type {
+  ComputerKnowledgeLevel,
   Course,
+  EducationLevel,
   Enrollment,
   Lesson,
   LessonOutline,
@@ -113,6 +115,10 @@ function createInitialSeed(): LocalDatabase {
         full_name: 'Administrador AD Emas',
         email: 'admin@ademas.com',
         phone: '(83) 99999-0001',
+        birth_date: '1988-05-12',
+        education_level: 'superior',
+        computer_knowledge_level: 'avancado',
+        is_church_member: true,
         role: 'admin',
         is_active: true,
         created_at: nowIso,
@@ -122,6 +128,11 @@ function createInitialSeed(): LocalDatabase {
         full_name: 'João da Silva',
         email: 'aluno@ademas.com',
         phone: '(83) 99999-0002',
+        birth_date: '1999-08-20',
+        education_level: 'medio',
+        computer_knowledge_level: 'basico',
+        course_goal: 'Aprender a usar o computador para conseguir um emprego melhor.',
+        is_church_member: true,
         role: 'student',
         is_active: true,
         created_at: nowIso,
@@ -131,6 +142,10 @@ function createInitialSeed(): LocalDatabase {
         full_name: 'Maria Oliveira',
         email: 'maria@ademas.com',
         phone: '(83) 99999-0003',
+        birth_date: '2004-03-10',
+        education_level: 'fundamental',
+        computer_knowledge_level: 'nenhum',
+        is_church_member: false,
         role: 'student',
         is_active: true,
         preferred_course_id: COURSE_INFORMATICA_ID,
@@ -253,6 +268,22 @@ function createInitialSeed(): LocalDatabase {
         id: '44444444-4444-4444-8444-444444444401',
         user_id: STUDENT_ID,
         course_id: COURSE_INFORMATICA_ID,
+        status: 'approved',
+        requested_at: nowIso,
+        reviewed_at: nowIso,
+        reviewed_by: ADMIN_ID,
+        rejection_reason: null,
+        created_at: nowIso,
+      },
+      {
+        id: '44444444-4444-4444-8444-444444444402',
+        user_id: UNENROLLED_ID,
+        course_id: COURSE_INFORMATICA_ID,
+        status: 'pending',
+        requested_at: nowIso,
+        reviewed_at: null,
+        reviewed_by: null,
+        rejection_reason: null,
         created_at: nowIso,
       },
     ],
@@ -353,7 +384,7 @@ function getActor(db: LocalDatabase): { uid: string | null; isAdmin: boolean } {
 
 function isEnrolledIn(db: LocalDatabase, uid: string | null, courseId: string): boolean {
   if (!uid) return false;
-  return db.enrollments.some((e) => e.user_id === uid && e.course_id === courseId);
+  return db.enrollments.some((e) => e.user_id === uid && e.course_id === courseId && (e.status ?? 'approved') === 'approved');
 }
 
 function canViewModule(db: LocalDatabase, uid: string | null, moduleId: string): boolean {
@@ -372,7 +403,11 @@ function visibleRows(db: LocalDatabase, table: TableName): Record<string, unknow
 
   switch (table) {
     case 'profiles':
-      return uid ? db.profiles.filter((p) => p.id === uid).map((p) => ({ ...p })) : [];
+      return uid
+        ? db.profiles
+            .filter((p) => p.id === uid)
+            .map(({ is_church_member: _internalOnly, ...publicFields }) => ({ ...publicFields }))
+        : [];
     case 'courses':
       return db.courses.filter((c) => !c.is_hidden).map((c) => ({ ...c }));
     case 'modules':
@@ -631,7 +666,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     const created: Record<string, unknown>[] = [];
     const nowIso = new Date().toISOString();
 
-    if (this.table !== 'lesson_progress' && !isAdmin) {
+    if (this.table !== 'lesson_progress' && this.table !== 'enrollments' && !isAdmin) {
       return { data: null, error: { message: 'Apenas administradores podem realizar esta operação.' } };
     }
 
@@ -679,12 +714,44 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         db.lessons.push(row);
         created.push({ ...row });
       } else if (this.table === 'enrollments') {
-        const exists = db.enrollments.some((e) => e.user_id === raw.user_id && e.course_id === raw.course_id);
-        if (exists) return { data: null, error: { message: 'Este aluno já está matriculado neste curso.' } };
+        const targetUserId = String(raw.user_id);
+        const targetCourseId = String(raw.course_id);
+        const targetStatus = (raw.status as Enrollment['status'] | undefined) ?? (isAdmin ? 'approved' : 'pending');
+
+        if (!isAdmin) {
+          if (!uid || targetUserId !== uid) {
+            return { data: null, error: { message: 'Você só pode solicitar inscrição para a sua própria conta.' } };
+          }
+          if (
+            targetStatus !== 'pending' ||
+            raw.reviewed_at != null ||
+            raw.reviewed_by != null ||
+            raw.rejection_reason != null
+          ) {
+            return {
+              data: null,
+              error: { message: 'Alunos só podem criar solicitações com status pendente.' },
+            };
+          }
+          const targetCourse = db.courses.find((c) => c.id === targetCourseId);
+          if (!targetCourse || targetCourse.is_hidden) {
+            return { data: null, error: { message: 'Curso indisponível para solicitação.' } };
+          }
+        }
+
+        const exists = db.enrollments.some((e) => e.user_id === targetUserId && e.course_id === targetCourseId);
+        if (exists) {
+          return { data: null, error: { message: 'Já existe uma solicitação ou matrícula para este curso.', code: '23505' } };
+        }
         const row: Enrollment = {
           id: uuid(),
-          user_id: String(raw.user_id),
-          course_id: String(raw.course_id),
+          user_id: targetUserId,
+          course_id: targetCourseId,
+          status: targetStatus,
+          requested_at: (raw.requested_at as string | undefined) ?? nowIso,
+          reviewed_at: (raw.reviewed_at as string | null | undefined) ?? (isAdmin && targetStatus === 'approved' ? nowIso : null),
+          reviewed_by: (raw.reviewed_by as string | null | undefined) ?? (isAdmin && targetStatus === 'approved' ? uid : null),
+          rejection_reason: (raw.rejection_reason as string | null | undefined) ?? null,
           created_at: nowIso,
         };
         db.enrollments.push(row);
@@ -720,6 +787,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       if (!this.matchesFilters(current)) continue;
 
       if (this.table === 'profiles') {
+        if (typeof patch.course_goal === 'string' && patch.course_goal.length > 300) {
+          return {
+            data: null,
+            error: { message: 'O objetivo com o curso deve ter no máximo 300 caracteres.', code: '23514' },
+          };
+        }
         if (!isAdmin) {
           if (!uid || current.id !== uid) return { data: null, error: { message: 'Acesso negado.' } };
           if (patch.role !== undefined && patch.role !== current.role) {
@@ -728,10 +801,23 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           if (patch.is_active !== undefined && patch.is_active !== current.is_active) {
             return { data: null, error: { message: 'Você não tem permissão para alterar o status da conta.' } };
           }
+          if (patch.is_church_member !== undefined && patch.is_church_member !== current.is_church_member) {
+            return { data: null, error: { message: 'Você não tem permissão para alterar o campo Membro da igreja.' } };
+          }
         }
-        const next = { ...current, ...patch, email: isAdmin ? (patch.email ?? current.email) : current.email };
+        const next: Record<string, unknown> = {
+          ...current,
+          ...patch,
+          email: isAdmin ? (patch.email ?? current.email) : current.email,
+        };
         list[i] = next;
-        updated.push({ ...next });
+        if (isAdmin) {
+          updated.push({ ...next });
+        } else {
+          const publicCopy = { ...next };
+          delete publicCopy.is_church_member;
+          updated.push(publicCopy);
+        }
       } else if (this.table === 'lesson_progress') {
         const oldProg = current as unknown as LessonProgress;
         const nextProg: LessonProgress = { ...(oldProg as LessonProgress), ...(patch as Partial<LessonProgress>) };
@@ -896,14 +982,31 @@ export const localSupabaseClient = {
         user_metadata: meta,
         created_at: nowIso,
       };
-      // Trigger handle_new_user()
+      // Trigger handle_new_user() — captura birth_date, education_level, computer_knowledge_level e força is_church_member = false
       const prefRaw = meta.preferred_course_id ? String(meta.preferred_course_id) : null;
       const validPref = prefRaw && db.courses.some((c) => c.id === prefRaw) ? prefRaw : null;
+      const bdateRaw = typeof meta.birth_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(meta.birth_date) ? meta.birth_date : null;
+      const validEdu: EducationLevel[] = ['nenhum', 'fundamental', 'medio', 'superior'];
+      const eduRaw = validEdu.includes(meta.education_level as EducationLevel) ? (meta.education_level as EducationLevel) : null;
+      const validComp: ComputerKnowledgeLevel[] = ['nenhum', 'basico', 'intermediario', 'avancado'];
+      const compRaw = validComp.includes(meta.computer_knowledge_level as ComputerKnowledgeLevel)
+        ? (meta.computer_knowledge_level as ComputerKnowledgeLevel)
+        : null;
+      const goalRaw =
+        typeof meta.course_goal === 'string' && meta.course_goal.trim()
+          ? meta.course_goal.trim().slice(0, 300).trim()
+          : null;
+
       const newProfile: Profile = {
         id,
         full_name: String(meta.full_name ?? ''),
         email: normalized,
         phone: meta.phone ? String(meta.phone) : null,
+        birth_date: bdateRaw,
+        education_level: eduRaw,
+        computer_knowledge_level: compRaw,
+        course_goal: goalRaw,
+        is_church_member: false,
         role: 'student',
         is_active: true,
         preferred_course_id: validPref,
@@ -1032,6 +1135,26 @@ export const localSupabaseClient = {
       return { data: null, error: null };
     }
 
+    if (fn === 'resubmit_enrollment_request') {
+      if (!uid) return { data: null, error: { message: 'Não autenticado.' } };
+      const courseId = String(args.p_course_id ?? '');
+      const course = db.courses.find((c) => c.id === courseId && !c.is_hidden);
+      if (!course) {
+        return { data: null, error: { message: 'Este curso não está disponível para solicitação de inscrição.' } };
+      }
+      const row = db.enrollments.find((e) => e.user_id === uid && e.course_id === courseId && e.status === 'rejected');
+      if (!row) {
+        return { data: null, error: { message: 'Nenhuma solicitação recusada encontrada para reenvio.' } };
+      }
+      row.status = 'pending';
+      row.requested_at = new Date().toISOString();
+      row.reviewed_at = null;
+      row.reviewed_by = null;
+      row.rejection_reason = null;
+      writeDb(db);
+      return { data: { ...row }, error: null };
+    }
+
     if (fn === 'delete_my_account') {
       if (!uid) return { data: null, error: { message: 'Não autenticado.' } };
       const myProfile = db.profiles.find((x) => x.id === uid);
@@ -1055,5 +1178,28 @@ export const localSupabaseClient = {
     }
 
     return { data: null, error: { message: `RPC desconhecida: ${fn}` } };
+  },
+
+  functions: {
+    async invoke(fnName: string, opts?: { body?: Record<string, unknown> }) {
+      const db = readDb();
+      const { isAdmin } = getActor(db);
+      if (fnName === 'send-enrollment-email') {
+        if (!isAdmin) return { data: null, error: { message: 'Acesso restrito a administradores.' } };
+        const enrollmentId = String(opts?.body?.enrollmentId ?? '');
+        const enr = db.enrollments.find((e) => e.id === enrollmentId && e.status === 'approved');
+        if (!enr) return { data: { sent: false, error: 'Solicitação aprovada não encontrada.' }, error: null };
+        const student = db.profiles.find((p) => p.id === enr.user_id);
+        return {
+          data: {
+            sent: true,
+            emailId: `local-${uuid()}`,
+            recipient: student?.email ?? 'aluno@local',
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: { message: `Função desconhecida: ${fnName}` } };
+    },
   },
 };

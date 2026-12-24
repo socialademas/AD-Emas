@@ -47,7 +47,7 @@ export default function AdminCoursesPage() {
       const [cRes, mRes, eRes] = await Promise.all([
         supabase.from('courses').select('*').order('created_at', { ascending: true }),
         supabase.from('modules').select('id, course_id'),
-        supabase.from('enrollments').select('id, course_id'),
+        supabase.from('enrollments').select('id, course_id, status'),
       ]);
       if (cRes.error) throw cRes.error;
       if (mRes.error) throw mRes.error;
@@ -58,7 +58,8 @@ export default function AdminCoursesPage() {
         modCounts.set(m.course_id, (modCounts.get(m.course_id) ?? 0) + 1);
       }
       const enrCounts = new Map<string, number>();
-      for (const e of eRes.data ?? []) {
+      for (const e of (eRes.data ?? []) as { id: string; course_id: string; status?: string }[]) {
+        if ((e.status ?? 'approved') !== 'approved') continue;
         enrCounts.set(e.course_id, (enrCounts.get(e.course_id) ?? 0) + 1);
       }
 

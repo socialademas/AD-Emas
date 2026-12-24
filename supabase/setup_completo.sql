@@ -11,17 +11,77 @@ create extension if not exists "pgcrypto";
 -- ---------------------------------------------------------------------
 
 create table if not exists public.profiles (
-  id          uuid primary key references auth.users (id) on delete cascade,
-  full_name   text not null default '',
-  email       text,
-  phone       text,
-  role        text not null default 'student' check (role in ('student', 'admin')),
-  is_active   boolean not null default true,
-  created_at  timestamptz not null default now()
+  id                       uuid primary key references auth.users (id) on delete cascade,
+  full_name                text not null default '',
+  email                    text,
+  phone                    text,
+  birth_date               date,
+  education_level          text check (education_level is null or education_level in ('nenhum', 'fundamental', 'medio', 'superior')),
+  computer_knowledge_level text check (computer_knowledge_level is null or computer_knowledge_level in ('nenhum', 'basico', 'intermediario', 'avancado')),
+  course_goal              text check (course_goal is null or char_length(course_goal) <= 300),
+  is_church_member         boolean not null default false,
+  role                     text not null default 'student' check (role in ('student', 'admin')),
+  is_active                boolean not null default true,
+  created_at               timestamptz not null default now(),
+  constraint profiles_birth_date_check check (
+    birth_date is null or (birth_date >= date '1920-01-01' and birth_date <= current_date)
+  )
 );
 
--- (garante a coluna em instalações antigas)
+-- (garante as colunas e constraints em instalações antigas)
 alter table public.profiles add column if not exists is_active boolean not null default true;
+alter table public.profiles add column if not exists birth_date date;
+alter table public.profiles add column if not exists education_level text;
+alter table public.profiles add column if not exists computer_knowledge_level text;
+alter table public.profiles add column if not exists is_church_member boolean not null default false;
+alter table public.profiles add column if not exists course_goal text;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'profiles_birth_date_check'
+       and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_birth_date_check
+      check (birth_date is null or (birth_date >= date '1920-01-01' and birth_date <= current_date));
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'profiles_education_level_check'
+       and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_education_level_check
+      check (education_level is null or education_level in ('nenhum', 'fundamental', 'medio', 'superior'));
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'profiles_computer_knowledge_level_check'
+       and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_computer_knowledge_level_check
+      check (
+        computer_knowledge_level is null
+        or computer_knowledge_level in ('nenhum', 'basico', 'intermediario', 'avancado')
+      );
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'profiles_course_goal_length_check'
+       and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_course_goal_length_check
+      check (course_goal is null or char_length(course_goal) <= 300);
+  end if;
+end;
+$$;
 
 create table if not exists public.courses (
   id               uuid primary key default gen_random_uuid(),
@@ -37,12 +97,49 @@ alter table public.profiles
   add column if not exists preferred_course_id uuid references public.courses (id) on delete set null;
 
 create table if not exists public.enrollments (
-  id          uuid primary key default gen_random_uuid(),
-  user_id     uuid not null references public.profiles (id) on delete cascade,
-  course_id   uuid not null references public.courses (id) on delete cascade,
-  created_at  timestamptz not null default now(),
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null references public.profiles (id) on delete cascade,
+  course_id         uuid not null references public.courses (id) on delete cascade,
+  status            text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  requested_at      timestamptz not null default now(),
+  reviewed_at       timestamptz,
+  reviewed_by       uuid references auth.users (id) on delete set null,
+  rejection_reason  text check (rejection_reason is null or char_length(rejection_reason) <= 500),
+  created_at        timestamptz not null default now(),
   unique (user_id, course_id)
 );
+
+-- (garante as colunas de solicitação em instalações antigas preservando matrículas existentes como 'approved')
+alter table public.enrollments add column if not exists status text not null default 'approved';
+alter table public.enrollments add column if not exists requested_at timestamptz not null default now();
+alter table public.enrollments add column if not exists reviewed_at timestamptz;
+alter table public.enrollments add column if not exists reviewed_by uuid references auth.users (id) on delete set null;
+alter table public.enrollments add column if not exists rejection_reason text;
+alter table public.enrollments alter column status set default 'pending';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'enrollments_status_check'
+       and conrelid = 'public.enrollments'::regclass
+  ) then
+    alter table public.enrollments
+      add constraint enrollments_status_check
+      check (status in ('pending', 'approved', 'rejected'));
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'enrollments_rejection_reason_length_check'
+       and conrelid = 'public.enrollments'::regclass
+  ) then
+    alter table public.enrollments
+      add constraint enrollments_rejection_reason_length_check
+      check (rejection_reason is null or char_length(rejection_reason) <= 500);
+  end if;
+end;
+$$;
 
 create table if not exists public.modules (
   id           uuid primary key default gen_random_uuid(),
@@ -86,6 +183,7 @@ create table if not exists public.lesson_progress (
 
 create index if not exists idx_enrollments_user   on public.enrollments (user_id);
 create index if not exists idx_enrollments_course on public.enrollments (course_id);
+create index if not exists idx_enrollments_status on public.enrollments (status, requested_at desc);
 create index if not exists idx_modules_course     on public.modules (course_id, order_index);
 create index if not exists idx_lessons_module     on public.lessons (module_id, order_index);
 create index if not exists idx_progress_user      on public.lesson_progress (user_id);
@@ -117,7 +215,7 @@ set search_path = public
 as $$
   select exists (
     select 1 from public.enrollments
-    where user_id = auth.uid() and course_id = p_course_id
+    where user_id = auth.uid() and course_id = p_course_id and status = 'approved'
   );
 $$;
 
@@ -150,6 +248,30 @@ as $$
   );
 $$;
 
+-- Aluno só pode atualizar o próprio perfil se mantiver role, is_active e is_church_member intactos
+create or replace function public.can_student_update_own_profile(
+  p_id uuid,
+  p_role text,
+  p_is_active boolean,
+  p_is_church_member boolean
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_id = auth.uid()
+     and exists (
+       select 1
+         from public.profiles cur
+        where cur.id = auth.uid()
+          and cur.role = p_role
+          and cur.is_active = p_is_active
+          and cur.is_church_member = p_is_church_member
+     );
+$$;
+
 -- ---------------------------------------------------------------------
 -- 3. TRIGGERS
 -- ---------------------------------------------------------------------
@@ -162,8 +284,15 @@ security definer
 set search_path = public
 as $$
 declare
-  v_pref_raw text := new.raw_user_meta_data ->> 'preferred_course_id';
-  v_pref_id  uuid := null;
+  v_pref_raw  text := new.raw_user_meta_data ->> 'preferred_course_id';
+  v_pref_id   uuid := null;
+  v_bdate_raw text := new.raw_user_meta_data ->> 'birth_date';
+  v_bdate     date := null;
+  v_edu_raw   text := new.raw_user_meta_data ->> 'education_level';
+  v_edu       text := null;
+  v_comp_raw  text := new.raw_user_meta_data ->> 'computer_knowledge_level';
+  v_comp      text := null;
+  v_goal      text := nullif(btrim(left(coalesce(new.raw_user_meta_data ->> 'course_goal', ''), 300)), '');
 begin
   if v_pref_raw is not null
      and v_pref_raw ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -171,12 +300,47 @@ begin
     v_pref_id := v_pref_raw::uuid;
   end if;
 
-  insert into public.profiles (id, full_name, email, phone, preferred_course_id)
+  if v_bdate_raw is not null and v_bdate_raw ~ '^\d{4}-\d{2}-\d{2}$' then
+    begin
+      v_bdate := v_bdate_raw::date;
+      if v_bdate < date '1920-01-01' or v_bdate > current_date then
+        v_bdate := null;
+      end if;
+    exception when others then
+      v_bdate := null;
+    end;
+  end if;
+
+  if v_edu_raw in ('nenhum', 'fundamental', 'medio', 'superior') then
+    v_edu := v_edu_raw;
+  end if;
+
+  if v_comp_raw in ('nenhum', 'basico', 'intermediario', 'avancado') then
+    v_comp := v_comp_raw;
+  end if;
+
+  insert into public.profiles (
+    id,
+    full_name,
+    email,
+    phone,
+    birth_date,
+    education_level,
+    computer_knowledge_level,
+    course_goal,
+    is_church_member,
+    preferred_course_id
+  )
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', ''),
     new.email,
     new.raw_user_meta_data ->> 'phone',
+    v_bdate,
+    v_edu,
+    v_comp,
+    v_goal,
+    false,
     v_pref_id
   )
   on conflict (id) do nothing;
@@ -219,7 +383,7 @@ create trigger on_auth_user_email_changed
   after update of email on auth.users
   for each row execute function public.handle_user_email_change();
 
--- 3.3 Impede que o aluno altere o próprio role / status / e-mail
+-- 3.3 Impede que o aluno altere o próprio role / status / is_church_member / e-mail
 create or replace function public.protect_profile_fields()
 returns trigger
 language plpgsql
@@ -234,6 +398,9 @@ begin
     end if;
     if new.is_active is distinct from old.is_active then
       raise exception 'Você não tem permissão para alterar o status da conta.';
+    end if;
+    if new.is_church_member is distinct from old.is_church_member then
+      raise exception 'Você não tem permissão para alterar o campo Membro da igreja.';
     end if;
     new.email := old.email;
   end if;
@@ -416,23 +583,61 @@ begin
 end;
 $$;
 
+-- 4.5 Aluno: reenviar solicitação recusada (sem conceder UPDATE geral em enrollments)
+create or replace function public.resubmit_enrollment_request(p_course_id uuid)
+returns public.enrollments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.enrollments;
+begin
+  if v_uid is null then
+    raise exception 'Não autenticado.';
+  end if;
+  if not exists (select 1 from public.courses c where c.id = p_course_id and not c.is_hidden) then
+    raise exception 'Este curso não está disponível para solicitação de inscrição.';
+  end if;
+  update public.enrollments
+     set status = 'pending',
+         requested_at = now(),
+         reviewed_at = null,
+         reviewed_by = null,
+         rejection_reason = null
+   where user_id = v_uid
+     and course_id = p_course_id
+     and status = 'rejected'
+  returning * into v_row;
+  if v_row.id is null then
+    raise exception 'Nenhuma solicitação recusada encontrada para reenvio.';
+  end if;
+  return v_row;
+end;
+$$;
+
 revoke all on function public.is_admin() from public, anon;
 revoke all on function public.is_enrolled(uuid) from public, anon;
 revoke all on function public.can_view_module(uuid) from public, anon;
+revoke all on function public.can_student_update_own_profile(uuid, text, boolean, boolean) from public, anon;
 revoke all on function public.lesson_is_released(text, timestamptz) from public, anon;
 revoke all on function public.get_course_lessons(uuid) from public, anon;
 revoke all on function public.admin_delete_user(uuid) from public, anon;
 revoke all on function public.admin_set_user_active(uuid, boolean) from public, anon;
 revoke all on function public.delete_my_account() from public, anon;
+revoke all on function public.resubmit_enrollment_request(uuid) from public, anon;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.is_enrolled(uuid) to authenticated;
 grant execute on function public.can_view_module(uuid) to authenticated;
+grant execute on function public.can_student_update_own_profile(uuid, text, boolean, boolean) to authenticated;
 grant execute on function public.lesson_is_released(text, timestamptz) to authenticated;
 grant execute on function public.get_course_lessons(uuid) to authenticated;
 grant execute on function public.get_public_module_lesson_counts(uuid) to anon, authenticated;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
 grant execute on function public.admin_set_user_active(uuid, boolean) to authenticated;
 grant execute on function public.delete_my_account() to authenticated;
+grant execute on function public.resubmit_enrollment_request(uuid) to authenticated;
 
 -- Permissões de acesso da API (PostgREST) — o controle linha a linha é feito pelo RLS abaixo
 grant usage on schema public to anon, authenticated;
@@ -473,8 +678,11 @@ create policy "profiles_select_own" on public.profiles
 create policy "profiles_update_own" on public.profiles
   for update to authenticated
   using (id = auth.uid())
-  with check (id = auth.uid());
--- (a alteração de role/is_active é bloqueada pelo trigger protect_profile_fields)
+  with check (
+    public.is_admin()
+    or public.can_student_update_own_profile(id, role, is_active, is_church_member)
+  );
+-- (a alteração de role/is_active/is_church_member é bloqueada pelo trigger protect_profile_fields)
 
 -- COURSES -------------------------------------------------------------
 drop policy if exists "courses_admin_all"       on public.courses;
@@ -492,6 +700,7 @@ create policy "courses_select_public" on public.courses
 -- ENROLLMENTS ---------------------------------------------------------
 drop policy if exists "enrollments_admin_all"  on public.enrollments;
 drop policy if exists "enrollments_select_own" on public.enrollments;
+drop policy if exists "enrollments_insert_own" on public.enrollments;
 
 create policy "enrollments_admin_all" on public.enrollments
   for all to authenticated
@@ -500,6 +709,20 @@ create policy "enrollments_admin_all" on public.enrollments
 create policy "enrollments_select_own" on public.enrollments
   for select to authenticated
   using (user_id = auth.uid());
+
+create policy "enrollments_insert_own" on public.enrollments
+  for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and status = 'pending'
+    and reviewed_at is null
+    and reviewed_by is null
+    and rejection_reason is null
+    and exists (
+      select 1 from public.courses c
+       where c.id = course_id and not c.is_hidden
+    )
+  );
 
 -- MODULES -------------------------------------------------------------
 drop policy if exists "modules_admin_all"       on public.modules;
@@ -567,52 +790,14 @@ create policy "progress_update_own" on public.lesson_progress
   );
 
 -- ---------------------------------------------------------------------
--- 6. SEED — Primeiro curso
+-- 6. SEED — Curso de Informática + Módulos e Aulas Iniciais
 -- ---------------------------------------------------------------------
-
-insert into public.courses (title, description, instructor_name, thumbnail_url, is_hidden)
-select 'Curso de Informática',
-       'Capacitação para a comunidade com aulas práticas.',
-       'Ednaldo',
-       '/assets/banner-informatica-16x9.jpg',
-       false
-where not exists (
-  select 1 from public.courses where title = 'Curso de Informática'
-);
-
--- Se ainda não existir nenhum admin cadastrado, promove a primeira conta existente
-update public.profiles
-   set role = 'admin'
- where id = (select id from public.profiles order by created_at asc limit 1)
-   and not exists (select 1 from public.profiles where role = 'admin');
-
-select 'Banco configurado com sucesso!' as status;
-
-
--- =====================================================================
--- Seed Oficial — Curso de Informática
--- Instituição: Assembleia de Deus — Emas - PB
--- Arquivo idempotente: pode ser executado múltiplas vezes sem duplicar
--- cursos, módulos ou aulas.
--- Pré-requisito: ter executado supabase/schema.sql antes.
--- =====================================================================
--- Dados oficiais do curso (conforme docs/curso_de_informatica.md):
---   Título:      Curso de Informática
---   Subtítulo:   Aprenda, conecte-se e prepare-se para o futuro!
---   Descrição:   Capacitação para a comunidade com aulas práticas.
---   Instrutor:   Ednaldo
---   Local:       Templo Central da Assembleia de Deus — Emas - PB
---   Capa 16:9:   /assets/banner-informatica-16x9.jpg
---   Flyer 9:16:  /assets/flyer-informatica-9x16.jpg
---   Visível:     is_hidden = false
--- =====================================================================
 
 do $$
 declare
   v_course_id uuid;
   v_module_id uuid;
 begin
-  -- 1. Garante o cadastro oficial do Curso de Informática sem duplicar
   select id
     into v_course_id
     from public.courses
@@ -645,8 +830,6 @@ begin
      where id = v_course_id;
   end if;
 
-  -- 2. Estrutura inicial enxuta de Módulo (cria apenas se o curso ainda não tiver módulos,
-  --    preservando edições futuras feitas pelo Admin em /admin/cursos/:courseId)
   select id
     into v_module_id
     from public.modules
@@ -672,9 +855,6 @@ begin
     returning id into v_module_id;
   end if;
 
-  -- 3. Aulas iniciais placeholder (editáveis em /admin/cursos/:courseId):
-  --    - Aula 01: apresentação liberada imediatamente (release_mode = 'unlocked')
-  --    - Aula 02: exemplo bloqueada manualmente (release_mode = 'locked')
   if not exists (
     select 1
       from public.lessons
@@ -698,11 +878,11 @@ begin
       v_module_id,
       'Aula 01 — Boas-vindas e Apresentação do Curso',
       'Boas-vindas ao Curso de Informática da Assembleia de Deus — Emas - PB com o instrutor Ednaldo. Nesta aula inicial você conhece a proposta de capacitação prática, o funcionamento dos módulos e como acompanhar sua evolução. (Edite o link de incorporação, duração e recorte no painel Admin).',
-      null, -- Cole o link embed/YouTube em /admin/cursos/:courseId
-      null, -- Link opcional de apostila/material complementar
-      300,  -- Duração padrão (5 min) — ajustável no Admin
-      null, -- start_seconds (opcional para recorte de trecho)
-      null, -- end_seconds   (opcional para recorte de trecho)
+      null,
+      null,
+      300,
+      null,
+      null,
       0,
       'unlocked',
       null
@@ -734,7 +914,7 @@ begin
       'Aula de exemplo cadastrada como bloqueada para demonstração do controle manual ou programado pelo administrador. Edite título, vídeo, duração, intervalo (start_seconds / end_seconds) e modo de liberação em /admin/cursos/:courseId.',
       null,
       null,
-      600,  -- Duração exemplo (10 min) — ajustável no Admin
+      600,
       null,
       null,
       1,
@@ -745,5 +925,10 @@ begin
 end;
 $$;
 
+-- Se ainda não existir nenhum admin cadastrado, promove a primeira conta existente
+update public.profiles
+   set role = 'admin'
+ where id = (select id from public.profiles order by created_at asc limit 1)
+   and not exists (select 1 from public.profiles where role = 'admin');
 
-select 'Plataforma AD Emas configurada com sucesso!' as resultado;
+select 'Banco configurado com sucesso!' as status;

@@ -15,11 +15,31 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
-import type { Course, Enrollment, LessonProgress, Profile, Role } from '../../types/database';
+import {
+  COMPUTER_KNOWLEDGE_OPTIONS,
+  EDUCATION_LEVEL_OPTIONS,
+  type ComputerKnowledgeLevel,
+  type Course,
+  type EducationLevel,
+  type Enrollment,
+  type LessonProgress,
+  type Profile,
+  type Role,
+} from '../../types/database';
 import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
-import { Alert, EmptyState, Modal, PageLoader, Spinner, useConfirm, useToast } from '../../components/ui';
-import { formatDate, isValidPhone, maskPhone, whatsappLink } from '../../lib/format';
+import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
+import {
+  computerKnowledgeLabel,
+  educationLevelLabel,
+  formatDate,
+  isoDateToBr,
+  isValidPhone,
+  maskBirthDate,
+  maskPhone,
+  validateBirthDate,
+  whatsappLink,
+} from '../../lib/format';
 import { percent } from '../../lib/progress';
 
 interface EditUserForm {
@@ -27,6 +47,10 @@ interface EditUserForm {
   full_name: string;
   email: string;
   phone: string;
+  birth_date_br: string;
+  education_level: EducationLevel | '';
+  computer_knowledge_level: ComputerKnowledgeLevel | '';
+  is_church_member: boolean;
   role: Role;
 }
 
@@ -47,6 +71,7 @@ export default function AdminStudentsPage() {
   // Filtros
   const [query, setQuery] = useState('');
   const [courseFilter, setCourseFilter] = useState<string>('all'); // 'all' | 'unenrolled' | courseId
+  const [memberFilter, setMemberFilter] = useState<'all' | 'members' | 'non_members'>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all'); // 'all' | 'student' | 'admin'
 
   // Modal de edição + matrículas do usuário
@@ -54,6 +79,7 @@ export default function AdminStudentsPage() {
   const [editForm, setEditForm] = useState<EditUserForm | null>(null);
   const [savingUser, setSavingUser] = useState(false);
   const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
+  const [togglingMemberId, setTogglingMemberId] = useState<string | null>(null);
 
   // Modal de progresso por curso
   const [progressInspect, setProgressInspect] = useState<{ student: Profile; course: Course } | null>(null);
@@ -108,10 +134,11 @@ export default function AdminStudentsPage() {
     void load();
   }, [load]);
 
-  // userId -> Set<courseId>
+  // userId -> Set<courseId> (somente matrículas aprovadas)
   const enrollmentsByUser = useMemo(() => {
     const map = new Map<string, Set<string>>();
     for (const e of enrollments) {
+      if ((e.status ?? 'approved') !== 'approved') continue;
       let s = map.get(e.user_id);
       if (!s) {
         s = new Set();
@@ -150,6 +177,9 @@ export default function AdminStudentsPage() {
     const q = query.trim().toLowerCase();
     return profiles.filter((p) => {
       if (roleFilter !== 'all' && p.role !== roleFilter) return false;
+      if (memberFilter === 'members' && !p.is_church_member) return false;
+      if (memberFilter === 'non_members' && p.is_church_member) return false;
+
       const userCourses = enrollmentsByUser.get(p.id);
       if (courseFilter === 'unenrolled' && userCourses && userCourses.size > 0) return false;
       if (courseFilter !== 'all' && courseFilter !== 'unenrolled' && !userCourses?.has(courseFilter)) return false;
@@ -161,7 +191,7 @@ export default function AdminStudentsPage() {
         (p.phone ?? '').toLowerCase().includes(q)
       );
     });
-  }, [profiles, query, courseFilter, roleFilter, enrollmentsByUser]);
+  }, [profiles, query, courseFilter, memberFilter, roleFilter, enrollmentsByUser]);
 
   /* ---------------------------- AÇÕES ---------------------------- */
 
@@ -172,8 +202,31 @@ export default function AdminStudentsPage() {
       full_name: p.full_name,
       email: p.email ?? '',
       phone: maskPhone(p.phone ?? ''),
+      birth_date_br: isoDateToBr(p.birth_date),
+      education_level: p.education_level ?? '',
+      computer_knowledge_level: p.computer_knowledge_level ?? '',
+      is_church_member: Boolean(p.is_church_member),
       role: p.role,
     });
+  };
+
+  const toggleChurchMember = async (p: Profile, next: boolean) => {
+    setTogglingMemberId(p.id);
+    setProfiles((prev) => prev.map((item) => (item.id === p.id ? { ...item, is_church_member: next } : item)));
+    if (editForm?.id === p.id) {
+      setEditForm((prev) => (prev ? { ...prev, is_church_member: next } : prev));
+    }
+
+    const { error: err } = await supabase.from('profiles').update({ is_church_member: next }).eq('id', p.id);
+    setTogglingMemberId(null);
+
+    if (err) {
+      // Reverte estado otimista em caso de falha
+      setProfiles((prev) => prev.map((item) => (item.id === p.id ? { ...item, is_church_member: !next } : item)));
+      toast('error', err.message);
+      return;
+    }
+    toast('success', next ? `${p.full_name} marcado(a) como membro da igreja.` : `Flag de membro removida de ${p.full_name}.`);
   };
 
   const saveUser = async (e: FormEvent) => {
@@ -183,6 +236,16 @@ export default function AdminStudentsPage() {
     if (editForm.phone && !isValidPhone(editForm.phone)) {
       return toast('error', 'Informe um telefone válido com DDD ou deixe em branco.');
     }
+
+    let birthDateIso: string | null = null;
+    if (editForm.birth_date_br.trim()) {
+      const parsed = validateBirthDate(editForm.birth_date_br);
+      if (parsed.error || !parsed.iso) {
+        return toast('error', parsed.error ?? 'Data de nascimento inválida.');
+      }
+      birthDateIso = parsed.iso;
+    }
+
     if (editForm.id === currentUser?.id && editForm.role !== 'admin') {
       return toast('error', 'Você não pode remover o seu próprio papel de administrador.');
     }
@@ -193,6 +256,10 @@ export default function AdminStudentsPage() {
       .update({
         full_name: editForm.full_name.trim(),
         phone: editForm.phone.trim() || null,
+        birth_date: birthDateIso,
+        education_level: editForm.education_level || null,
+        computer_knowledge_level: editForm.computer_knowledge_level || null,
+        is_church_member: editForm.is_church_member,
         role: editForm.role,
       })
       .eq('id', editForm.id);
@@ -205,11 +272,23 @@ export default function AdminStudentsPage() {
 
   const toggleEnrollment = async (userId: string, courseId: string, enrolled: boolean) => {
     setBusyCourseId(courseId);
+    const nowIso = new Date().toISOString();
     const { error: err } = enrolled
       ? await supabase.from('enrollments').delete().eq('user_id', userId).eq('course_id', courseId)
-      : await supabase.from('enrollments').insert({ user_id: userId, course_id: courseId });
+      : await supabase.from('enrollments').upsert(
+          {
+            user_id: userId,
+            course_id: courseId,
+            status: 'approved',
+            reviewed_at: nowIso,
+            reviewed_by: currentUser?.id ?? null,
+            rejection_reason: null,
+          },
+          { onConflict: 'user_id,course_id' },
+        );
     setBusyCourseId(null);
     if (err) return toast('error', err.message);
+    window.dispatchEvent(new Event('enrollment-requests-updated'));
     toast('success', enrolled ? 'Matrícula removida.' : 'Aluno matriculado!');
     await load();
   };
@@ -269,20 +348,20 @@ export default function AdminStudentsPage() {
       <div className="mb-6">
         <h1 className="text-3xl font-bold tracking-tight">Gerenciar Alunos e Usuários</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Consulte todos os cadastrados, gerencie matrículas em qualquer curso, acompanhe o progresso e ajuste permissões.
+          Consulte todos os cadastrados, perfil socioeducacional, controle interno de membros, matrículas e permissões.
         </p>
       </div>
 
       {error && <Alert className="mb-6">{error}</Alert>}
 
       {/* Filtros */}
-      <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_240px_180px]">
-        <div className="relative">
+      <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_210px_190px_175px]">
+        <div className="relative sm:col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             className="input pl-10"
             aria-label="Buscar usuários por nome, e-mail ou telefone"
-            placeholder="Buscar por nome, e-mail ou telefone/WhatsApp…"
+            placeholder="Buscar por nome, e-mail ou telefone…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -300,6 +379,16 @@ export default function AdminStudentsPage() {
               Curso: {c.title}
             </option>
           ))}
+        </select>
+        <select
+          className="input"
+          aria-label="Filtrar por vínculo com a igreja"
+          value={memberFilter}
+          onChange={(e) => setMemberFilter(e.target.value as 'all' | 'members' | 'non_members')}
+        >
+          <option value="all">Todos (membros ou não)</option>
+          <option value="members">Membros da igreja</option>
+          <option value="non_members">Não membros</option>
         </select>
         <select
           className="input"
@@ -360,6 +449,46 @@ export default function AdminStudentsPage() {
                       )}{' '}
                       · Cadastro: {formatDate(p.created_at)}
                     </p>
+                  </div>
+
+                  {/* Dados do perfil do aluno */}
+                  <dl className="grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-navy-950/50 p-2.5 text-xs">
+                    <div>
+                      <dt className="text-slate-400">Nascimento</dt>
+                      <dd className="mt-0.5 font-medium text-slate-200">{isoDateToBr(p.birth_date) || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Escolaridade</dt>
+                      <dd className="mt-0.5 font-medium text-slate-200">{educationLevelLabel(p.education_level)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-400">Informática</dt>
+                      <dd className="mt-0.5 font-medium text-slate-200">
+                        {computerKnowledgeLabel(p.computer_knowledge_level)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* Objetivo com o curso (opcional) */}
+                  <div className="rounded-xl border border-white/10 bg-navy-950/40 px-3 py-2 text-xs">
+                    <p className="text-slate-400">Objetivo com o curso</p>
+                    <p
+                      className={`mt-0.5 whitespace-pre-line break-words ${
+                        p.course_goal ? 'text-slate-200' : 'italic text-slate-500'
+                      }`}
+                    >
+                      {p.course_goal || 'Não informado'}
+                    </p>
+                  </div>
+
+                  {/* Controle interno: Membro da igreja */}
+                  <div className="flex items-center justify-between rounded-xl border border-white/10 bg-navy-950/40 px-3 py-1.5">
+                    <span className="text-xs font-medium text-slate-200">Membro da igreja</span>
+                    <Toggle
+                      checked={Boolean(p.is_church_member)}
+                      disabled={togglingMemberId === p.id}
+                      onChange={(next) => void toggleChurchMember(p, next)}
+                    />
                   </div>
 
                   {preferredCourse && (
@@ -442,8 +571,9 @@ export default function AdminStudentsPage() {
                 <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
                   <tr>
                     <th className="px-4 py-3">Usuário</th>
-                    <th className="px-4 py-3">Telefone / Cadastro</th>
-                    <th className="px-4 py-3 min-w-[260px]">Cursos e Progresso</th>
+                    <th className="px-4 py-3">Perfil do Aluno</th>
+                    <th className="px-4 py-3">Membro da Igreja</th>
+                    <th className="px-4 py-3 min-w-[240px]">Cursos e Progresso</th>
                     <th className="px-4 py-3 text-right">Ações</th>
                   </tr>
                 </thead>
@@ -471,10 +601,7 @@ export default function AdminStudentsPage() {
                             )}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-400">{p.email}</div>
-                        </td>
-
-                        <td className="px-4 py-4 text-xs text-slate-300">
-                          <div>
+                          <div className="mt-1 text-xs text-slate-300">
                             {p.phone ? (
                               wa ? (
                                 <a href={wa} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
@@ -487,7 +614,49 @@ export default function AdminStudentsPage() {
                               <span className="text-slate-400">Sem telefone</span>
                             )}
                           </div>
-                          <div className="mt-1 text-slate-400">Cadastro: {formatDate(p.created_at)}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-400">Cadastro: {formatDate(p.created_at)}</div>
+                        </td>
+
+                        <td className="px-4 py-4 text-xs text-slate-300">
+                          <div className="space-y-1">
+                            <div>
+                              <span className="text-slate-400">Nascimento: </span>
+                              <span className="font-medium text-white">{isoDateToBr(p.birth_date) || '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400">Escolaridade: </span>
+                              <span className="font-medium text-white">{educationLevelLabel(p.education_level)}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400">Informática: </span>
+                              <span className="font-medium text-white">
+                                {computerKnowledgeLabel(p.computer_knowledge_level)}
+                              </span>
+                            </div>
+                            <div className="max-w-[260px]" title={p.course_goal || undefined}>
+                              <span className="text-slate-400">Objetivo: </span>
+                              <span
+                                className={`line-clamp-2 break-words ${
+                                  p.course_goal ? 'font-medium text-white' : 'italic text-slate-500'
+                                }`}
+                              >
+                                {p.course_goal || 'Não informado'}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-4">
+                          <Toggle
+                            checked={Boolean(p.is_church_member)}
+                            disabled={togglingMemberId === p.id}
+                            onChange={(next) => void toggleChurchMember(p, next)}
+                            label={
+                              <span className={`text-xs font-semibold ${p.is_church_member ? 'text-emerald-300' : 'text-slate-400'}`}>
+                                {p.is_church_member ? 'Sim' : 'Não'}
+                              </span>
+                            }
+                          />
                         </td>
 
                         <td className="px-4 py-4">
@@ -576,7 +745,7 @@ export default function AdminStudentsPage() {
         </>
       )}
 
-      {/* MODAL GERENCIAR USUÁRIO (dados básicos + role + matrículas) */}
+      {/* MODAL GERENCIAR USUÁRIO (dados básicos + perfil + is_church_member + role + matrículas) */}
       <Modal
         open={Boolean(selectedUser && editForm)}
         onClose={() => {
@@ -636,7 +805,66 @@ export default function AdminStudentsPage() {
                   placeholder="(83) 99999-9999"
                 />
               </div>
-              <div className="sm:col-span-2">
+
+              <div>
+                <label className="label" htmlFor="edit-user-birth">
+                  Data de nascimento
+                </label>
+                <input
+                  id="edit-user-birth"
+                  type="text"
+                  inputMode="numeric"
+                  className="input"
+                  value={editForm.birth_date_br}
+                  onChange={(e) => setEditForm({ ...editForm, birth_date_br: maskBirthDate(e.target.value) })}
+                  placeholder="DD/MM/AAAA"
+                />
+              </div>
+
+              <div>
+                <label className="label" htmlFor="edit-user-edu">
+                  Nível de escolaridade
+                </label>
+                <select
+                  id="edit-user-edu"
+                  className="input"
+                  value={editForm.education_level}
+                  onChange={(e) => setEditForm({ ...editForm, education_level: e.target.value as EducationLevel | '' })}
+                >
+                  <option value="">Não informado</option>
+                  {EDUCATION_LEVEL_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="label" htmlFor="edit-user-comp">
+                  Nível em informática
+                </label>
+                <select
+                  id="edit-user-comp"
+                  className="input"
+                  value={editForm.computer_knowledge_level}
+                  onChange={(e) =>
+                    setEditForm({
+                      ...editForm,
+                      computer_knowledge_level: e.target.value as ComputerKnowledgeLevel | '',
+                    })
+                  }
+                >
+                  <option value="">Não informado</option>
+                  {COMPUTER_KNOWLEDGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label className="label" htmlFor="edit-user-role">
                   Perfil de acesso
                 </label>
@@ -650,6 +878,30 @@ export default function AdminStudentsPage() {
                   <option value="student">Aluno</option>
                   <option value="admin">Administrador</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-2 rounded-xl border border-white/10 bg-navy-950/40 px-4 py-3">
+                <p className="label mb-1">Objetivo com o curso (informado pelo aluno)</p>
+                <p
+                  className={`whitespace-pre-line break-words text-sm ${
+                    selectedUser.course_goal ? 'text-slate-200' : 'italic text-slate-500'
+                  }`}
+                >
+                  {selectedUser.course_goal || 'Não informado'}
+                </p>
+              </div>
+
+              <div className="sm:col-span-2 rounded-xl border border-sky-400/20 bg-navy-950/60 px-4 py-2.5">
+                <Toggle
+                  checked={editForm.is_church_member}
+                  onChange={(v) => setEditForm({ ...editForm, is_church_member: v })}
+                  label={
+                    <span>
+                      <strong className="text-white">Membro da igreja</strong>{' '}
+                      <span className="text-xs text-slate-400">(controle interno visível apenas para administradores)</span>
+                    </span>
+                  }
+                />
               </div>
             </form>
 

@@ -100,7 +100,7 @@ export default function CoursePresentationPage() {
           modulesQuery,
           supabase.rpc('get_public_module_lesson_counts', { p_course_id: courseId }),
           user
-            ? supabase.from('enrollments').select('id').eq('user_id', user.id).eq('course_id', courseId).maybeSingle()
+            ? supabase.from('enrollments').select('id, status').eq('user_id', user.id).eq('course_id', courseId).maybeSingle()
             : Promise.resolve({ data: null, error: null }),
         ]);
 
@@ -132,7 +132,7 @@ export default function CoursePresentationPage() {
         if (!cancelled) {
           setCourse((courseRes.data as Course | null) ?? null);
           setModules(modRows);
-          setIsEnrolled(Boolean(enrollRes.data));
+          setIsEnrolled(Boolean(enrollRes.data && ((enrollRes.data as { status?: string }).status ?? 'approved') === 'approved'));
         }
       } catch (e) {
         if (!cancelled) setError((e as Error).message);

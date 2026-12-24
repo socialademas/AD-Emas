@@ -1,11 +1,37 @@
 export type Role = 'student' | 'admin';
 export type ReleaseMode = 'locked' | 'unlocked' | 'scheduled';
+export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
+export type EducationLevel = 'nenhum' | 'fundamental' | 'medio' | 'superior';
+export type ComputerKnowledgeLevel = 'nenhum' | 'basico' | 'intermediario' | 'avancado';
+
+export const EDUCATION_LEVEL_OPTIONS: { value: EducationLevel; label: string }[] = [
+  { value: 'nenhum', label: 'Nenhum' },
+  { value: 'fundamental', label: 'Fundamental' },
+  { value: 'medio', label: 'Médio' },
+  { value: 'superior', label: 'Superior' },
+];
+
+export const COMPUTER_KNOWLEDGE_OPTIONS: { value: ComputerKnowledgeLevel; label: string }[] = [
+  { value: 'nenhum', label: 'Nenhum' },
+  { value: 'basico', label: 'Básico' },
+  { value: 'intermediario', label: 'Intermediário' },
+  { value: 'avancado', label: 'Avançado' },
+];
+
+export const COURSE_GOAL_MAX_LENGTH = 300;
 
 export interface Profile {
   id: string;
   full_name: string;
   email: string | null;
   phone: string | null;
+  birth_date?: string | null;
+  education_level?: EducationLevel | null;
+  computer_knowledge_level?: ComputerKnowledgeLevel | null;
+  /** Objetivo/motivação do aluno com o curso (opcional, até 300 caracteres). */
+  course_goal?: string | null;
+  /** Exclusivo para controle interno no /admin (não exposto na área do aluno). */
+  is_church_member?: boolean;
   role: Role;
   is_active: boolean;
   preferred_course_id?: string | null;
@@ -26,6 +52,11 @@ export interface Enrollment {
   id: string;
   user_id: string;
   course_id: string;
+  status: EnrollmentStatus;
+  requested_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  rejection_reason: string | null;
   created_at: string;
 }
 

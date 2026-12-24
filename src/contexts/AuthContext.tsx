@@ -1,16 +1,30 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
-import { appUrl } from '../lib/format';
-import type { Profile } from '../types/database';
+import { appUrl, normalizeCourseGoal } from '../lib/format';
+import type { ComputerKnowledgeLevel, EducationLevel, Profile } from '../types/database';
 
-interface SignUpData {
+export interface SignUpData {
   fullName: string;
   email: string;
   password: string;
   phone: string;
+  birthDateIso: string;
+  educationLevel: EducationLevel;
+  computerKnowledgeLevel: ComputerKnowledgeLevel;
+  /** Opcional: objetivo/motivação com o curso (até 300 caracteres). */
+  courseGoal?: string | null;
   preferredCourseId?: string;
 }
+
+// Colunas públicas do perfil (NUNCA incluir is_church_member, exclusivo do /admin).
+// A lista é tentada em ordem: se uma migration ainda não foi aplicada no Supabase
+// (erro 42703 = coluna inexistente), cai para a próxima versão compatível.
+const PROFILE_COLUMN_FALLBACKS = [
+  'id, full_name, email, phone, birth_date, education_level, computer_knowledge_level, course_goal, role, is_active, preferred_course_id, created_at',
+  'id, full_name, email, phone, birth_date, education_level, computer_knowledge_level, role, is_active, preferred_course_id, created_at',
+  'id, full_name, email, phone, role, is_active, created_at',
+];
 
 interface AuthContextValue {
   session: Session | null;
@@ -69,9 +83,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadProfile = useCallback(async (id: string) => {
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
+    let row: Profile | null = null;
+    let error: { message: string; code?: string } | null = null;
+    for (const columns of PROFILE_COLUMN_FALLBACKS) {
+      const res = await supabase.from('profiles').select(columns).eq('id', id).maybeSingle();
+      row = (res.data as Profile | null) ?? null;
+      error = res.error;
+      // Fallback compatível caso alguma migration ainda não tenha sido aplicada
+      if (!error || error.code !== '42703') break;
+    }
     if (error) console.error('Erro ao carregar perfil:', error.message);
-    const p = (data as Profile | null) ?? null;
+    const p = row;
     if (p && p.is_active === false) {
       await supabase.auth.signOut();
       setProfile(null);
@@ -95,19 +117,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw new Error(translateAuthError(error.message));
   }, []);
 
-  const signUp = useCallback(async ({ fullName, email, password, phone, preferredCourseId }: SignUpData) => {
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+  const signUp = useCallback(
+    async ({
+      fullName,
+      email,
       password,
-      options: {
-        data: {
-          full_name: fullName.trim(),
-          phone,
-          ...(preferredCourseId ? { preferred_course_id: preferredCourseId } : {}),
+      phone,
+      birthDateIso,
+      educationLevel,
+      computerKnowledgeLevel,
+      courseGoal,
+      preferredCourseId,
+    }: SignUpData) => {
+      const normalizedGoal = normalizeCourseGoal(courseGoal);
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: fullName.trim(),
+            phone,
+            birth_date: birthDateIso,
+            education_level: educationLevel,
+            computer_knowledge_level: computerKnowledgeLevel,
+            course_goal: normalizedGoal,
+            ...(preferredCourseId ? { preferred_course_id: preferredCourseId } : {}),
+          },
+          emailRedirectTo: appUrl('/login'),
         },
-        emailRedirectTo: appUrl('/login'),
-      },
-    });
+      });
     if (error) throw new Error(translateAuthError(error.message));
     // Supabase retorna usuário sem identities quando o e-mail já existe
     if (data.user && data.user.identities && data.user.identities.length === 0) {

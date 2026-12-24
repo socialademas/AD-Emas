@@ -25,6 +25,7 @@ import {
   Users,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../contexts/AuthContext';
 import type { Course, Enrollment, Lesson, LessonProgress, Module, Profile, ReleaseMode } from '../../types/database';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
@@ -32,7 +33,15 @@ import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
 import { HiddenBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
-import { formatSeconds, isoToLocalInput, localInputToIso, whatsappLink } from '../../lib/format';
+import {
+  computerKnowledgeLabel,
+  educationLevelLabel,
+  formatSeconds,
+  isoDateToBr,
+  isoToLocalInput,
+  localInputToIso,
+  whatsappLink,
+} from '../../lib/format';
 import { hasClip, percent, usefulDuration } from '../../lib/progress';
 
 type Tab = 'content' | 'students';
@@ -84,6 +93,7 @@ function parseOptionalInt(raw: string): number | null {
 
 export default function AdminCourseDetailPage() {
   const { courseId } = useParams();
+  const { user: currentUser } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -163,7 +173,9 @@ export default function AdminCourseDetailPage() {
       setCourse((cRes.data as Course | null) ?? null);
       setModules(modRows);
       setLessons(lessonRows);
-      setEnrollments((eRes.data ?? []) as Enrollment[]);
+      setEnrollments(
+        ((eRes.data ?? []) as Enrollment[]).filter((e) => (e.status ?? 'approved') === 'approved'),
+      );
       setAllProfiles((pRes.data ?? []) as Profile[]);
       setCourseProgress(progRows);
     } catch (e) {
@@ -486,9 +498,21 @@ export default function AdminCourseDetailPage() {
   const enrollUser = async (userId: string) => {
     if (!courseId) return;
     setEnrollingId(userId);
-    const { error: err } = await supabase.from('enrollments').insert({ user_id: userId, course_id: courseId });
+    const nowIso = new Date().toISOString();
+    const { error: err } = await supabase.from('enrollments').upsert(
+      {
+        user_id: userId,
+        course_id: courseId,
+        status: 'approved',
+        reviewed_at: nowIso,
+        reviewed_by: currentUser?.id ?? null,
+        rejection_reason: null,
+      },
+      { onConflict: 'user_id,course_id' },
+    );
     setEnrollingId(null);
     if (err) return toast('error', err.message);
+    window.dispatchEvent(new Event('enrollment-requests-updated'));
     toast('success', 'Aluno matriculado no curso!');
     await load();
   };
@@ -778,8 +802,25 @@ export default function AdminCourseDetailPage() {
                   return (
                     <div key={profile.id} className="card space-y-3 p-4">
                       <div>
-                        <p className="font-semibold">{profile.full_name || 'Sem nome'}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold">{profile.full_name || 'Sem nome'}</p>
+                          {profile.is_church_member && (
+                            <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+                              Membro da igreja
+                            </span>
+                          )}
+                        </div>
                         <p className="truncate text-xs text-slate-400">{profile.email}</p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Nasc.: {isoDateToBr(profile.birth_date) || '—'} · Esc.: {educationLevelLabel(profile.education_level)} · Inf.:{' '}
+                          {computerKnowledgeLabel(profile.computer_knowledge_level)}
+                        </p>
+                        <p className="mt-1 break-words text-xs text-slate-400">
+                          Objetivo:{' '}
+                          <span className={profile.course_goal ? 'text-slate-200' : 'italic text-slate-500'}>
+                            {profile.course_goal || 'Não informado'}
+                          </span>
+                        </p>
                         {profile.phone && (
                           <p className="mt-1 text-xs">
                             {wa ? (
@@ -829,8 +870,28 @@ export default function AdminCourseDetailPage() {
                         return (
                           <tr key={profile.id} className="hover:bg-white/[0.02]">
                             <td className="px-4 py-3.5">
-                              <div className="font-semibold">{profile.full_name || 'Sem nome'}</div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold">{profile.full_name || 'Sem nome'}</span>
+                                {profile.is_church_member && (
+                                  <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+                                    Membro da igreja
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-xs text-slate-400">{profile.email}</div>
+                              <div className="mt-0.5 text-[11px] text-slate-400">
+                                Nasc.: {isoDateToBr(profile.birth_date) || '—'} · Esc.: {educationLevelLabel(profile.education_level)} · Inf.:{' '}
+                                {computerKnowledgeLabel(profile.computer_knowledge_level)}
+                              </div>
+                              <div
+                                className="mt-0.5 line-clamp-2 max-w-[320px] break-words text-[11px] text-slate-400"
+                                title={profile.course_goal || undefined}
+                              >
+                                Objetivo:{' '}
+                                <span className={profile.course_goal ? 'text-slate-200' : 'italic text-slate-500'}>
+                                  {profile.course_goal || 'Não informado'}
+                                </span>
+                              </div>
                             </td>
                             <td className="px-4 py-3.5 text-slate-300">
                               {profile.phone ? (

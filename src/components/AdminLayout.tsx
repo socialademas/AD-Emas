@@ -1,19 +1,41 @@
-import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, BookOpen, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeftRight, BookOpen, ClipboardCheck, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
 import Logo from './Logo';
 
 const links = [
   { to: '/admin', label: 'Painel', icon: LayoutDashboard, end: true },
   { to: '/admin/cursos', label: 'Cursos', icon: BookOpen, end: false },
+  { to: '/admin/solicitacoes', label: 'Solicitações', icon: ClipboardCheck, end: false, showPendingBadge: true },
   { to: '/admin/alunos', label: 'Alunos', icon: Users, end: false },
 ];
 
 export default function AdminLayout() {
   const { profile, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+
+  const loadPendingCount = useCallback(async () => {
+    const { count, error } = await supabase
+      .from('enrollments')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending');
+    if (!error && typeof count === 'number') setPendingCount(count);
+  }, []);
+
+  useEffect(() => {
+    void loadPendingCount();
+  }, [loadPendingCount, location.pathname]);
+
+  useEffect(() => {
+    const onUpdated = () => void loadPendingCount();
+    window.addEventListener('enrollment-requests-updated', onUpdated);
+    return () => window.removeEventListener('enrollment-requests-updated', onUpdated);
+  }, [loadPendingCount]);
 
   useEffect(() => {
     if (!open) return;
@@ -54,7 +76,16 @@ export default function AdminLayout() {
       <nav className="flex flex-col gap-1" aria-label="Menu do Gerenciador">
         {links.map((l) => (
           <NavLink key={l.to} to={l.to} end={l.end} className={linkClass} onClick={() => setOpen(false)}>
-            <l.icon className="h-4 w-4" /> {l.label}
+            <l.icon className="h-4 w-4 shrink-0" />
+            <span className="flex-1">{l.label}</span>
+            {l.showPendingBadge && pendingCount > 0 && (
+              <span
+                className="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold tabular-nums text-amber-200 ring-1 ring-amber-400/40"
+                aria-label={`${pendingCount} solicitação(ões) pendente(s)`}
+              >
+                {pendingCount}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>

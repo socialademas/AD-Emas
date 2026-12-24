@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import type { Course, LessonOutline, LessonProgress, Module } from '../types/database';
+import type { Course, Enrollment, LessonOutline, LessonProgress, Module } from '../types/database';
 import { completedCount, percent } from '../lib/progress';
 import { isUuid } from '../lib/format';
 
@@ -26,6 +26,8 @@ export async function fetchUserProgress(userId: string, lessonIds: string[]): Pr
 export function useCourseData(courseId: string | undefined) {
   const { user, isAdmin } = useAuth();
   const [course, setCourse] = useState<Course | null>(null);
+  const [publicCourse, setPublicCourse] = useState<Course | null>(null);
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [modules, setModules] = useState<Module[]>([]);
   const [lessons, setLessons] = useState<LessonOutline[]>([]);
   const [progress, setProgress] = useState<LessonProgress[]>([]);
@@ -36,6 +38,8 @@ export function useCourseData(courseId: string | undefined) {
     if (!courseId || !user) return;
     if (!isUuid(courseId)) {
       setCourse(null);
+      setPublicCourse(null);
+      setEnrollment(null);
       setModules([]);
       setLessons([]);
       setProgress([]);
@@ -44,15 +48,15 @@ export function useCourseData(courseId: string | undefined) {
     }
     setError(null);
     try {
-      const [c, m, l, enr] = await Promise.all([
+      const [c, enr] = await Promise.all([
         supabase.from('courses').select('*').eq('id', courseId).maybeSingle(),
-        supabase.from('modules').select('*').eq('course_id', courseId).order('order_index').order('created_at'),
-        supabase.rpc('get_course_lessons', { p_course_id: courseId }),
-        supabase.from('enrollments').select('id').eq('user_id', user.id).eq('course_id', courseId).maybeSingle(),
+        supabase.from('enrollments').select('*').eq('user_id', user.id).eq('course_id', courseId).maybeSingle(),
       ]);
       if (c.error) {
         if (c.error.code === '22P02') {
           setCourse(null);
+          setPublicCourse(null);
+          setEnrollment(null);
           setModules([]);
           setLessons([]);
           setProgress([]);
@@ -60,23 +64,36 @@ export function useCourseData(courseId: string | undefined) {
         }
         throw c.error;
       }
-      if (m.error) throw m.error;
-      if (l.error) throw l.error;
       if (enr.error) throw enr.error;
 
-      if (!isAdmin && !enr.data) {
+      const courseData = (c.data as Course | null) ?? null;
+      const enrData = (enr.data as Enrollment | null) ?? null;
+      const isApproved = enrData ? (enrData.status ?? 'approved') === 'approved' : false;
+
+      setPublicCourse(courseData);
+      setEnrollment(enrData);
+
+      if (!courseData || (!isAdmin && !isApproved)) {
         setCourse(null);
         setModules([]);
         setLessons([]);
         setProgress([]);
         return;
       }
+
+      const [m, l] = await Promise.all([
+        supabase.from('modules').select('*').eq('course_id', courseId).order('order_index').order('created_at'),
+        supabase.rpc('get_course_lessons', { p_course_id: courseId }),
+      ]);
+      if (m.error) throw m.error;
+      if (l.error) throw l.error;
+
       const lessonRows = (l.data ?? []) as LessonOutline[];
       const prog = await fetchUserProgress(
         user.id,
         lessonRows.map((x) => x.id),
       );
-      setCourse((c.data as Course | null) ?? null);
+      setCourse(courseData);
       setModules((m.data ?? []) as Module[]);
       setLessons(lessonRows);
       setProgress(prog);
@@ -125,6 +142,9 @@ export function useCourseData(courseId: string | undefined) {
 
   return {
     course,
+    publicCourse,
+    enrollment,
+    setEnrollment,
     modules: modulesWithLessons,
     lessons,
     progressMap,
