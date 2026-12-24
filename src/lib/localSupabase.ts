@@ -1359,7 +1359,7 @@ export const localSupabaseClient = {
     async invoke(fnName: string, opts?: { body?: Record<string, unknown> }) {
       const db = readDb();
       const { isAdmin } = getActor(db);
-      if (fnName === 'send-enrollment-email') {
+      if (fnName === 'send-enrollment-email' || fnName === 'smart-service') {
         if (!isAdmin) return { data: null, error: { message: 'Acesso restrito a administradores.' } };
         const enrollmentId = String(opts?.body?.enrollmentId ?? '');
         const enr = db.enrollments.find((e) => e.id === enrollmentId && e.status === 'approved');

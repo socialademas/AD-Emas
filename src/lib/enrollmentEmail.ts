@@ -17,7 +17,7 @@ export async function sendEnrollmentApprovalEmail(enrollmentId: string): Promise
       data: { session },
     } = await supabase.auth.getSession();
 
-    const { data, error } = await supabase.functions.invoke('send-enrollment-email', {
+    const { data, error } = await supabase.functions.invoke('smart-service', {
       body: { enrollmentId },
       headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : undefined,
     });
@@ -40,9 +40,9 @@ export async function sendEnrollmentApprovalEmail(enrollmentId: string): Promise
         }
 
         if (ctx.status === 401) {
-          detail = `HTTP 401 (${bodyMsg || 'Invalid JWT'}) — desative "Verify JWT with legacy secret" em Edge Functions → send-enrollment-email → Details.`;
+          detail = `HTTP 401 (${bodyMsg || 'Invalid JWT'}) — desative "Verify JWT with legacy secret" em Edge Functions → smart-service → Details.`;
         } else if (ctx.status === 404) {
-          detail = `HTTP 404 — a função "send-enrollment-email" não foi encontrada no Supabase (verifique o nome exato).`;
+          detail = `HTTP 404 — a função "smart-service" não foi encontrada no Supabase.`;
         } else {
           detail = `HTTP ${ctx.status}${bodyMsg ? `: ${bodyMsg}` : ''}`;
         }
