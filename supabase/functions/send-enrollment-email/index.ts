@@ -22,6 +22,12 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function parseSender(rawFrom: string): { name: string; email: string } {
+  const m = rawFrom.trim().match(/^(.+?)\s*<([^>]+)>$/);
+  if (m) return { name: m[1].trim().replace(/^["']|["']$/g, ''), email: m[2].trim() };
+  return { name: 'AD Emas Cursos', email: rawFrom.trim() };
+}
+
 function buildHtml(studentName: string, courseTitle: string, instructorName: string | null, courseUrl: string, appUrl: string): string {
   const firstName = escapeHtml(studentName.trim().split(/\s+/)[0] || 'Aluno(a)');
   const safeCourse = escapeHtml(courseTitle);
@@ -83,8 +89,9 @@ Deno.serve(async (req: Request) => {
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const apiKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-    const resendApiKey = Deno.env.get('RESEND_API_KEY') ?? '';
-    const fromEmail = Deno.env.get('FROM_EMAIL') || 'AD Emas Cursos <onboarding@resend.dev>';
+    const brevoApiKey = (Deno.env.get('BREVO_API_KEY') ?? '').trim();
+    const resendApiKey = (Deno.env.get('RESEND_API_KEY') ?? '').trim();
+    const fromEmail = (Deno.env.get('FROM_EMAIL') ?? '').trim();
     const rawAppUrl = (Deno.env.get('APP_URL') || 'https://socialademas.github.io/AD-Emas').replace(/\/+$/, '');
 
     if (!supabaseUrl || !apiKey) {
@@ -152,34 +159,60 @@ Deno.serve(async (req: Request) => {
     if (!course) {
       return jsonResponse({ sent: false, error: 'Curso nao encontrado.' }, 404);
     }
-    if (!resendApiKey) {
-      return jsonResponse({ sent: false, error: 'RESEND_API_KEY nao configurada nos Secrets.' }, 200);
-    }
 
     const appAreaUrl = `${rawAppUrl}/app`;
     const courseUrl = `${rawAppUrl}/app/curso/${enrollment.course_id}`;
+    const subject = `Inscricao aprovada: ${course.title} - AD Emas`;
     const html = buildHtml(student.full_name || 'Aluno(a)', course.title, course.instructor_name ?? null, courseUrl, appAreaUrl);
 
-    const resendRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [student.email],
-        subject: `Inscricao aprovada: ${course.title} - AD Emas`,
-        html,
-      }),
-    });
-
-    const resendJson = (await resendRes.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!resendRes.ok) {
-      return jsonResponse({ sent: false, error: resendJson.message || `Erro Resend HTTP ${resendRes.status}` }, 200);
+    if (brevoApiKey) {
+      if (!fromEmail) {
+        return jsonResponse({ sent: false, error: 'Configure FROM_EMAIL com o Gmail verificado no Brevo.' }, 200);
+      }
+      const sender = parseSender(fromEmail);
+      const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender,
+          to: [{ email: student.email, name: student.full_name || 'Aluno(a)' }],
+          subject,
+          htmlContent: html,
+        }),
+      });
+      const brevoJson = (await brevoRes.json().catch(() => ({}))) as { messageId?: string; message?: string };
+      if (!brevoRes.ok) {
+        return jsonResponse({ sent: false, error: brevoJson.message || `Erro Brevo HTTP ${brevoRes.status}` }, 200);
+      }
+      return jsonResponse({ sent: true, emailId: brevoJson.messageId ?? null, recipient: student.email });
     }
 
-    return jsonResponse({ sent: true, emailId: resendJson.id ?? null, recipient: student.email });
+    if (resendApiKey) {
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail || 'AD Emas Cursos <onboarding@resend.dev>',
+          to: [student.email],
+          subject,
+          html,
+        }),
+      });
+      const resendJson = (await resendRes.json().catch(() => ({}))) as { id?: string; message?: string };
+      if (!resendRes.ok) {
+        return jsonResponse({ sent: false, error: resendJson.message || `Erro Resend HTTP ${resendRes.status}` }, 200);
+      }
+      return jsonResponse({ sent: true, emailId: resendJson.id ?? null, recipient: student.email });
+    }
+
+    return jsonResponse({ sent: false, error: 'Configure BREVO_API_KEY (ou RESEND_API_KEY) nos Secrets do Supabase.' }, 200);
   } catch (err) {
     return jsonResponse({ sent: false, error: err instanceof Error ? err.message : 'Erro interno.' }, 200);
   }
