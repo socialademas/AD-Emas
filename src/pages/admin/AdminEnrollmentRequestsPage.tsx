@@ -205,6 +205,22 @@ export default function AdminEnrollmentRequestsPage() {
     setRejectTarget({ enrollment, studentName, courseTitle });
   };
 
+  const resendApprovalEmail = async (enrollment: Enrollment) => {
+    if (busyId) return;
+    setBusyId(enrollment.id);
+    const student = profileMap.get(enrollment.user_id);
+    try {
+      const emailRes = await sendEnrollmentApprovalEmail(enrollment.id);
+      if (emailRes.sent) {
+        toast('success', `E-mail de confirmação enviado para ${emailRes.recipient ?? student?.email}!`);
+      } else {
+        toast('error', `Não foi possível enviar o e-mail: ${emailRes.error ?? 'verifique a Edge Function.'}`);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const confirmReject = async (e: FormEvent) => {
     e.preventDefault();
     if (!rejectTarget || !currentUser || busyId) return;
@@ -442,6 +458,18 @@ export default function AdminEnrollmentRequestsPage() {
                     </div>
                   )}
 
+                  {req.status === 'approved' && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm w-full"
+                      disabled={busy}
+                      onClick={() => void resendApprovalEmail(req)}
+                    >
+                      {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Mail className="h-3.5 w-3.5" />}
+                      Reenviar e-mail
+                    </button>
+                  )}
+
                   {req.status === 'rejected' && (
                     <button
                       type="button"
@@ -580,12 +608,35 @@ export default function AdminEnrollmentRequestsPage() {
                           )}
 
                           {req.status === 'approved' && (
-                            <span className="inline-flex items-center gap-1 text-xs text-emerald-300/90">
-                              <Mail className="h-3.5 w-3.5" /> Liberado
-                            </span>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              disabled={busy}
+                              onClick={() => void resendApprovalEmail(req)}
+                              title="Reenviar e-mail de confirmação de aprovação"
+                            >
+                              {busy ? (
+                                <Spinner className="h-3.5 w-3.5 text-current" />
+                              ) : (
+                                <Mail className="h-3.5 w-3.5" />
+                              )}
+                              Reenviar e-mail
+                            </button>
                           )}
 
-                          {req.status === 'rejected' && (
+                          {req.status === 'approved' && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm w-full"
+                      disabled={busy}
+                      onClick={() => void resendApprovalEmail(req)}
+                    >
+                      {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Mail className="h-3.5 w-3.5" />}
+                      Reenviar e-mail
+                    </button>
+                  )}
+
+                  {req.status === 'rejected' && (
                             <button
                               type="button"
                               className="btn-secondary btn-sm"
