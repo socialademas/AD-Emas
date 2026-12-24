@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  Award,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Clock,
   GraduationCap,
   Layers,
+  Lock,
   PlayCircle,
   RotateCcw,
   Send,
@@ -14,7 +18,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useCourseData } from '../../hooks/useCourseData';
 import { useAuth } from '../../contexts/AuthContext';
-import type { Enrollment } from '../../types/database';
+import type { CourseExam, Enrollment, ExamAttempt } from '../../types/database';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import { HiddenBadge } from '../../components/Badges';
@@ -29,6 +33,40 @@ export default function CoursePage() {
   const { course, publicCourse, enrollment, setEnrollment, modules, progressMap, totals, loading, error, reload } =
     useCourseData(courseId);
   const [submitting, setSubmitting] = useState(false);
+  const [courseExam, setCourseExam] = useState<CourseExam | null>(null);
+  const [bestExamAttempt, setBestExamAttempt] = useState<ExamAttempt | null>(null);
+
+  useEffect(() => {
+    if (!course || !user) {
+      setCourseExam(null);
+      setBestExamAttempt(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const { data: examData, error: eErr } = await supabase
+        .from('course_exams')
+        .select('*')
+        .eq('course_id', course.id)
+        .maybeSingle();
+      if (eErr || !examData || cancelled) return;
+      const found = examData as CourseExam;
+      setCourseExam(found);
+      const { data: attData } = await supabase
+        .from('exam_attempts')
+        .select('*')
+        .eq('exam_id', found.id)
+        .eq('user_id', user.id)
+        .order('score_percent', { ascending: false })
+        .limit(1);
+      if (!cancelled) {
+        setBestExamAttempt(((attData ?? []) as ExamAttempt[])[0] ?? null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [course, user]);
 
   const handleRequestEnrollment = async () => {
     if (!user || !publicCourse || submitting) return;
@@ -275,6 +313,74 @@ export default function CoursePage() {
             </Link>
           ))}
         </div>
+      )}
+
+      {/* Card da Prova do Curso */}
+      {courseExam && (
+        <section className="mt-8">
+          <h2 className="mb-4 flex items-center gap-2 text-xl font-bold">
+            <ClipboardList className="h-5 w-5 text-sky-400" /> Avaliação do Curso
+          </h2>
+          {(() => {
+            const lockedByLessons = Boolean(
+              !isAdmin && courseExam.require_all_lessons && totals.total > 0 && totals.completed < totals.total,
+            );
+            return (
+              <div className="card flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                <div className="flex items-start gap-4">
+                  <div
+                    className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl ${
+                      bestExamAttempt?.passed
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : lockedByLessons
+                          ? 'bg-white/5 text-slate-400'
+                          : 'bg-sky-500/15 text-sky-300'
+                    }`}
+                  >
+                    {bestExamAttempt?.passed ? (
+                      <Award className="h-6 w-6" />
+                    ) : lockedByLessons ? (
+                      <Lock className="h-6 w-6" />
+                    ) : (
+                      <ClipboardList className="h-6 w-6" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-bold text-white">{courseExam.title}</h3>
+                      {isAdmin && !courseExam.is_published && (
+                        <span className="badge bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/35">Rascunho</span>
+                      )}
+                      {bestExamAttempt?.passed && (
+                        <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+                          <CheckCircle2 className="h-3 w-3" /> Aprovado ({bestExamAttempt.score_percent}%)
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-sm text-slate-400">
+                      Nota mínima: <strong className="text-slate-200">{courseExam.passing_score}%</strong>
+                      {courseExam.max_attempts != null && ` · Até ${courseExam.max_attempts} tentativa(s)`}
+                    </p>
+                    {lockedByLessons && (
+                      <p className="mt-1 text-xs text-amber-200/90">
+                        Conclua todas as aulas ({totals.completed}/{totals.total}) para liberar a prova.
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {lockedByLessons ? (
+                  <span className="btn-secondary btn-sm cursor-not-allowed opacity-60">
+                    <Lock className="h-4 w-4" /> Bloqueada
+                  </span>
+                ) : (
+                  <Link to={`/app/curso/${course.id}/prova`} className="btn-primary shrink-0">
+                    {bestExamAttempt ? 'Ver resultado / Refazer' : 'Fazer Prova'} <ChevronRight className="h-4 w-4" />
+                  </Link>
+                )}
+              </div>
+            );
+          })()}
+        </section>
       )}
     </div>
   );

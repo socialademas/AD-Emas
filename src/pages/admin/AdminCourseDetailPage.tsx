@@ -6,6 +6,7 @@ import {
   BookOpen,
   CalendarClock,
   CheckSquare,
+  ClipboardList,
   Clock,
   ExternalLink,
   Eye,
@@ -31,6 +32,7 @@ import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
+import AdminCourseExamTab from '../../components/AdminCourseExamTab';
 import { HiddenBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
 import {
@@ -44,7 +46,7 @@ import {
 } from '../../lib/format';
 import { hasClip, percent, usefulDuration } from '../../lib/progress';
 
-type Tab = 'content' | 'students';
+type Tab = 'content' | 'students' | 'exam';
 
 interface ModuleForm {
   id?: string;
@@ -580,7 +582,7 @@ export default function AdminCourseDetailPage() {
       </div>
 
       {/* Abas */}
-      <div className="mb-6 flex gap-2 border-b border-white/10">
+      <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10">
         <button
           type="button"
           onClick={() => setTab('content')}
@@ -599,9 +601,20 @@ export default function AdminCourseDetailPage() {
         >
           <Users className="h-4 w-4" /> Alunos Inscritos no Curso ({enrollments.length})
         </button>
+        <button
+          type="button"
+          onClick={() => setTab('exam')}
+          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+            tab === 'exam' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <ClipboardList className="h-4 w-4" /> Prova
+        </button>
       </div>
 
-      {tab === 'content' ? (
+      {tab === 'exam' ? (
+        <AdminCourseExamTab courseId={course.id} courseTitle={course.title} profiles={allProfiles} />
+      ) : tab === 'content' ? (
         <div className="space-y-5">
           <div className="flex justify-end">
             <button type="button" className="btn-primary" onClick={openNewModule}>

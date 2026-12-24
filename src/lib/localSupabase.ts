@@ -2,8 +2,11 @@ import type { Session, User } from '@supabase/supabase-js';
 import type {
   ComputerKnowledgeLevel,
   Course,
+  CourseExam,
   EducationLevel,
   Enrollment,
+  ExamAttempt,
+  ExamQuestion,
   Lesson,
   LessonOutline,
   LessonProgress,
@@ -32,6 +35,9 @@ interface LocalDatabase {
   lessons: Lesson[];
   enrollments: Enrollment[];
   lesson_progress: LessonProgress[];
+  course_exams: CourseExam[];
+  exam_questions: ExamQuestion[];
+  exam_attempts: ExamAttempt[];
 }
 
 export const LOCAL_TEST_ACCOUNTS = [
@@ -288,13 +294,54 @@ function createInitialSeed(): LocalDatabase {
       },
     ],
     lesson_progress: [],
+    course_exams: [
+      {
+        id: '55555555-5555-4555-8555-555555555501',
+        course_id: COURSE_INFORMATICA_ID,
+        title: 'Prova Final — Curso de Informática',
+        description: 'Avaliação prática sobre os conteúdos iniciais de informática. Nota mínima: 70%.',
+        passing_score: 70,
+        max_attempts: 3,
+        require_all_lessons: false,
+        is_published: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+    ],
+    exam_questions: [
+      {
+        id: '66666666-6666-4666-8666-666666666601',
+        exam_id: '55555555-5555-4555-8555-555555555501',
+        question_text: 'Qual atalho de teclado é usado no Windows para copiar um arquivo ou texto selecionado?',
+        options: ['Ctrl + V', 'Ctrl + C', 'Ctrl + X', 'Ctrl + Z'],
+        correct_option_index: 1,
+        order_index: 0,
+        created_at: nowIso,
+      },
+      {
+        id: '66666666-6666-4666-8666-666666666602',
+        exam_id: '55555555-5555-4555-8555-555555555501',
+        question_text: 'Qual destes equipamentos é considerado um periférico de entrada de dados?',
+        options: ['Monitor', 'Impressora', 'Teclado', 'Caixa de som'],
+        correct_option_index: 2,
+        order_index: 1,
+        created_at: nowIso,
+      },
+    ],
+    exam_attempts: [],
   };
 }
 
 function readDb(): LocalDatabase {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as LocalDatabase;
+    if (raw) {
+      const parsed = JSON.parse(raw) as LocalDatabase;
+      parsed.course_exams = parsed.course_exams ?? [];
+      parsed.exam_questions = parsed.exam_questions ?? [];
+      parsed.exam_attempts = parsed.exam_attempts ?? [];
+      return parsed;
+    }
   } catch {
     /* recreate */
   }
@@ -428,6 +475,21 @@ function visibleRows(db: LocalDatabase, table: TableName): Record<string, unknow
         : [];
     case 'lesson_progress':
       return uid ? db.lesson_progress.filter((p) => p.user_id === uid).map((p) => ({ ...p })) : [];
+    case 'course_exams':
+      return uid
+        ? db.course_exams
+            .filter((e) => {
+              if (!e.is_published) return false;
+              const c = db.courses.find((x) => x.id === e.course_id);
+              return Boolean(c && !c.is_hidden && isEnrolledIn(db, uid, c.id));
+            })
+            .map((e) => ({ ...e }))
+        : [];
+    case 'exam_questions':
+      // Anti-cola: aluno nunca lê exam_questions diretamente (usa RPC get_course_exam_questions sem gabarito)
+      return [];
+    case 'exam_attempts':
+      return uid ? db.exam_attempts.filter((a) => a.user_id === uid).map((a) => ({ ...a })) : [];
   }
 }
 
@@ -770,6 +832,35 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         if (err) return { data: null, error: err };
         db.lesson_progress.push(row);
         created.push({ ...row });
+      } else if (this.table === 'course_exams') {
+        const exists = db.course_exams.some((e) => e.course_id === raw.course_id);
+        if (exists) return { data: null, error: { message: 'Este curso já possui uma prova cadastrada.', code: '23505' } };
+        const row: CourseExam = {
+          id: (raw.id as string) ?? uuid(),
+          course_id: String(raw.course_id),
+          title: String(raw.title ?? 'Prova Final'),
+          description: (raw.description as string | null) ?? null,
+          passing_score: Number(raw.passing_score ?? 70),
+          max_attempts: raw.max_attempts != null ? Number(raw.max_attempts) : null,
+          require_all_lessons: Boolean(raw.require_all_lessons ?? false),
+          is_published: Boolean(raw.is_published ?? false),
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        db.course_exams.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'exam_questions') {
+        const row: ExamQuestion = {
+          id: (raw.id as string) ?? uuid(),
+          exam_id: String(raw.exam_id),
+          question_text: String(raw.question_text ?? ''),
+          options: Array.isArray(raw.options) ? (raw.options as string[]) : [],
+          correct_option_index: Number(raw.correct_option_index ?? 0),
+          order_index: Number(raw.order_index ?? 0),
+          created_at: nowIso,
+        };
+        db.exam_questions.push(row);
+        created.push({ ...row });
       }
     }
 
@@ -903,6 +994,15 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       db.enrollments = db.enrollments.filter((e) => !this.matchesFilters(e as unknown as Record<string, unknown>));
     } else if (this.table === 'lesson_progress') {
       db.lesson_progress = db.lesson_progress.filter((p) => !this.matchesFilters(p as unknown as Record<string, unknown>));
+    } else if (this.table === 'course_exams') {
+      const delIds = new Set(db.course_exams.filter((e) => this.matchesFilters(e as unknown as Record<string, unknown>)).map((e) => e.id));
+      db.course_exams = db.course_exams.filter((e) => !delIds.has(e.id));
+      db.exam_questions = db.exam_questions.filter((q) => !delIds.has(q.exam_id));
+      db.exam_attempts = db.exam_attempts.filter((a) => !delIds.has(a.exam_id));
+    } else if (this.table === 'exam_questions') {
+      db.exam_questions = db.exam_questions.filter((q) => !this.matchesFilters(q as unknown as Record<string, unknown>));
+    } else if (this.table === 'exam_attempts') {
+      db.exam_attempts = db.exam_attempts.filter((a) => !this.matchesFilters(a as unknown as Record<string, unknown>));
     }
 
     writeDb(db);
@@ -1133,6 +1233,81 @@ export const localSupabaseClient = {
       db.lesson_progress = db.lesson_progress.filter((x) => x.user_id !== targetId);
       writeDb(db);
       return { data: null, error: null };
+    }
+
+    if (fn === 'get_course_exam_questions') {
+      const examId = String(args.p_exam_id ?? '');
+      const exam = db.course_exams.find((e) => e.id === examId);
+      if (!exam) return { data: [], error: null };
+      const course = db.courses.find((c) => c.id === exam.course_id);
+      if (!isAdmin && (!exam.is_published || !course || course.is_hidden || !isEnrolledIn(db, uid, course.id))) {
+        return { data: [], error: null };
+      }
+      const rows = db.exam_questions
+        .filter((q) => q.exam_id === examId)
+        .sort((a, b) => a.order_index - b.order_index)
+        .map(({ correct_option_index: _hidden, ...publicQ }) => publicQ);
+      return { data: rows, error: null };
+    }
+
+    if (fn === 'submit_exam_attempt') {
+      if (!uid) return { data: null, error: { message: 'Não autenticado.' } };
+      const examId = String(args.p_exam_id ?? '');
+      const answers = (args.p_answers ?? {}) as Record<string, unknown>;
+      const exam = db.course_exams.find((e) => e.id === examId);
+      if (!exam) return { data: null, error: { message: 'Prova não encontrada.' } };
+
+      if (!isAdmin) {
+        if (!exam.is_published) return { data: null, error: { message: 'Esta prova ainda não está publicada.' } };
+        if (!isEnrolledIn(db, uid, exam.course_id)) {
+          return { data: null, error: { message: 'Você precisa estar matriculado e aprovado neste curso para fazer a prova.' } };
+        }
+        if (exam.max_attempts != null) {
+          const used = db.exam_attempts.filter((a) => a.exam_id === examId && a.user_id === uid).length;
+          if (used >= exam.max_attempts) {
+            return { data: null, error: { message: 'Você atingiu o limite máximo de tentativas para esta prova.' } };
+          }
+        }
+        if (exam.require_all_lessons) {
+          const visibleModIds = new Set(db.modules.filter((m) => m.course_id === exam.course_id && !m.is_hidden).map((m) => m.id));
+          const courseLessonIds = db.lessons.filter((l) => visibleModIds.has(l.module_id)).map((l) => l.id);
+          const doneIds = new Set(
+            db.lesson_progress.filter((p) => p.user_id === uid && p.completed).map((p) => p.lesson_id),
+          );
+          const allDone = courseLessonIds.every((id) => doneIds.has(id));
+          if (courseLessonIds.length > 0 && !allDone) {
+            return { data: null, error: { message: 'Conclua todas as aulas do curso antes de realizar a prova.' } };
+          }
+        }
+      }
+
+      const qs = db.exam_questions.filter((q) => q.exam_id === examId);
+      if (qs.length === 0) return { data: null, error: { message: 'Esta prova ainda não possui questões cadastradas.' } };
+      let correct = 0;
+      const cleanAnswers: Record<string, number> = {};
+      for (const q of qs) {
+        const rawSel = answers[q.id];
+        if (rawSel !== undefined && rawSel !== null && Number.isInteger(Number(rawSel))) {
+          const idx = Number(rawSel);
+          cleanAnswers[q.id] = idx;
+          if (idx === q.correct_option_index) correct++;
+        }
+      }
+      const score = Math.round((correct * 100) / qs.length);
+      const attempt: ExamAttempt = {
+        id: uuid(),
+        exam_id: examId,
+        user_id: uid,
+        answers: cleanAnswers,
+        score_percent: score,
+        correct_count: correct,
+        total_questions: qs.length,
+        passed: score >= exam.passing_score,
+        submitted_at: new Date().toISOString(),
+      };
+      db.exam_attempts.push(attempt);
+      writeDb(db);
+      return { data: { ...attempt }, error: null };
     }
 
     if (fn === 'resubmit_enrollment_request') {

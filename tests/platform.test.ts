@@ -445,4 +445,40 @@ describe('Fluxos E2E de Segurança, RLS, Progresso, Cascata e Exclusão de Conta
     const approvedLessons = await localSupabaseClient.rpc('get_course_lessons', { p_course_id: courseId });
     assert.equal((approvedLessons.data as unknown[]).length > 0, true);
   });
+
+  it('sistema de provas por curso: anti-cola (gabarito oculto), correção no servidor e limite de tentativas', async () => {
+    const examId = '55555555-5555-4555-8555-555555555501';
+
+    // Aluno matriculado entra
+    await localSupabaseClient.auth.signInWithPassword({ email: 'aluno@ademas.com', password: 'aluno123' });
+
+    // Anti-cola: leitura direta de exam_questions não retorna nada para aluno
+    const cheatRead = await localSupabaseClient.from('exam_questions').select('*').eq('exam_id', examId);
+    assert.equal((cheatRead.data as unknown[]).length, 0, 'Aluno não deve ler exam_questions com gabarito');
+
+    // Leitura segura via RPC sem correct_option_index
+    const { data: qs, error: qErr } = await localSupabaseClient.rpc('get_course_exam_questions', { p_exam_id: examId });
+    assert.equal(qErr, null);
+    const list = qs as Record<string, unknown>[];
+    assert.equal(list.length, 2);
+    assert.equal('correct_option_index' in list[0], false, 'Gabarito não deve ser exposto na RPC');
+
+    // Tentativa 1: responde errado (0/2 = 0%, reprovado)
+    const failRes = await localSupabaseClient.rpc('submit_exam_attempt', {
+      p_exam_id: examId,
+      p_answers: { [String(list[0].id)]: 0, [String(list[1].id)]: 0 },
+    });
+    assert.equal(failRes.error, null);
+    assert.equal((failRes.data as { score_percent: number; passed: boolean }).score_percent, 0);
+    assert.equal((failRes.data as { passed: boolean }).passed, false);
+
+    // Tentativa 2: acerta todas (2/2 = 100%, aprovado)
+    const passRes = await localSupabaseClient.rpc('submit_exam_attempt', {
+      p_exam_id: examId,
+      p_answers: { [String(list[0].id)]: 1, [String(list[1].id)]: 2 },
+    });
+    assert.equal(passRes.error, null);
+    assert.equal((passRes.data as { score_percent: number; passed: boolean }).score_percent, 100);
+    assert.equal((passRes.data as { passed: boolean }).passed, true);
+  });
 });

@@ -112,3 +112,47 @@ export interface LessonProgress {
 }
 
 export type LessonStatus = 'completed' | 'available' | 'locked';
+
+export interface CourseExam {
+  id: string;
+  course_id: string;
+  title: string;
+  description: string | null;
+  passing_score: number;
+  max_attempts: number | null;
+  require_all_lessons: boolean;
+  is_published: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExamQuestion {
+  id: string;
+  exam_id: string;
+  question_text: string;
+  options: string[];
+  correct_option_index: number;
+  order_index: number;
+  created_at?: string;
+}
+
+/** Questão retornada para o aluno via RPC get_course_exam_questions (SEM gabarito). */
+export interface StudentExamQuestion {
+  id: string;
+  exam_id: string;
+  question_text: string;
+  options: string[];
+  order_index: number;
+}
+
+export interface ExamAttempt {
+  id: string;
+  exam_id: string;
+  user_id: string;
+  answers: Record<string, number>;
+  score_percent: number;
+  correct_count: number;
+  total_questions: number;
+  passed: boolean;
+  submitted_at: string;
+}

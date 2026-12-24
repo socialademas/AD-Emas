@@ -16,6 +16,7 @@ const MyCoursesPage = lazy(() => import('./pages/app/MyCoursesPage'));
 const CoursePage = lazy(() => import('./pages/app/CoursePage'));
 const ModulePage = lazy(() => import('./pages/app/ModulePage'));
 const LessonPage = lazy(() => import('./pages/app/LessonPage'));
+const ExamPage = lazy(() => import('./pages/app/ExamPage'));
 const ProfilePage = lazy(() => import('./pages/app/ProfilePage'));
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
 const AdminCoursesPage = lazy(() => import('./pages/admin/AdminCoursesPage'));
@@ -53,6 +54,7 @@ export default function App() {
               <Route index element={<MyCoursesPage />} />
               <Route path="perfil" element={<ProfilePage />} />
               <Route path="curso/:courseId" element={<CoursePage />} />
+              <Route path="curso/:courseId/prova" element={<ExamPage />} />
               <Route path="curso/:courseId/modulo/:moduleId" element={<ModulePage />} />
               <Route path="curso/:courseId/modulo/:moduleId/aula/:id" element={<LessonPage />} />
             </Route>
