@@ -140,13 +140,15 @@ Deno.serve(async (req: Request) => {
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     const resendApiKey = Deno.env.get('RESEND_API_KEY');
     const fromEmail = Deno.env.get('FROM_EMAIL') || 'AD Emas Cursos <onboarding@resend.dev>';
     const rawAppUrl = (Deno.env.get('APP_URL') || 'https://socialademas.github.io/AD-Emas').replace(/\/+$/, '');
 
-    if (!supabaseUrl || !serviceRoleKey) {
-      console.error('[send-enrollment-email] SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY ausente.');
+    const apiKey = supabaseAnonKey || serviceRoleKey;
+    if (!supabaseUrl || !apiKey) {
+      console.error('[send-enrollment-email] SUPABASE_URL ou chave do Supabase ausente.');
       return jsonResponse({ sent: false, error: 'Configuração interna do Supabase incompleta.' }, 500);
     }
 
@@ -157,23 +159,30 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ sent: false, error: 'Token de autenticação ausente.' }, 401);
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    // Usa o próprio JWT autenticado do administrador (respeita RLS + policies de admin
+    // sem depender de grants extras para service_role em projetos criados via SQL Editor)
+    const dbClient = createClient(supabaseUrl, apiKey, {
+      global: { headers: { Authorization: `Bearer ${jwt}` } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: authData, error: authErr } = await adminClient.auth.getUser(jwt);
+    const { data: authData, error: authErr } = await dbClient.auth.getUser(jwt);
     if (authErr || !authData.user) {
-      return jsonResponse({ sent: false, error: 'Sessão inválida ou expirada.' }, 401);
+      return jsonResponse({ sent: false, error: `Sessão inválida ou expirada (${authErr?.message ?? 'no user'}).` }, 401);
     }
 
     // 2. Verifica se o chamador é um administrador ativo
-    const { data: callerProfile, error: callerErr } = await adminClient
+    const { data: callerProfile, error: callerErr } = await dbClient
       .from('profiles')
       .select('role, is_active')
       .eq('id', authData.user.id)
       .maybeSingle();
 
-    if (callerErr || !callerProfile || callerProfile.role !== 'admin' || !callerProfile.is_active) {
+    if (callerErr) {
+      console.error('[send-enrollment-email] Erro ao consultar profile do admin:', callerErr);
+      return jsonResponse({ sent: false, error: `Erro ao validar perfil admin: ${callerErr.message}` }, 403);
+    }
+    if (!callerProfile || callerProfile.role !== 'admin' || callerProfile.is_active === false) {
       return jsonResponse({ sent: false, error: 'Acesso restrito a administradores.' }, 403);
     }
 
@@ -185,7 +194,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // 4. Busca a solicitação aprovada, o perfil do aluno e o curso
-    const { data: enrollment, error: enrErr } = await adminClient
+    const { data: enrollment, error: enrErr } = await dbClient
       .from('enrollments')
       .select('id, user_id, course_id, status')
       .eq('id', enrollmentId)
@@ -199,8 +208,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const [studentRes, courseRes] = await Promise.all([
-      adminClient.from('profiles').select('full_name, email').eq('id', enrollment.user_id).maybeSingle(),
-      adminClient.from('courses').select('title, instructor_name').eq('id', enrollment.course_id).maybeSingle(),
+      dbClient.from('profiles').select('full_name, email').eq('id', enrollment.user_id).maybeSingle(),
+      dbClient.from('courses').select('title, instructor_name').eq('id', enrollment.course_id).maybeSingle(),
     ]);
 
     const student = studentRes.data;
