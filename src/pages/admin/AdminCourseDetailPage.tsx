@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   Layers,
   Lock,
@@ -28,6 +29,8 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { canManageCourseExams, canManageCourseStudents } from '../../lib/permissions';
+import { exportStudentsExcel, exportStudentsPdf, type StudentExportRow } from '../../lib/exportReports';
+import { logActivity } from '../../lib/activityLog';
 import type { Course, Enrollment, Lesson, LessonProgress, Module, Profile, ReleaseMode } from '../../types/database';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
@@ -131,6 +134,7 @@ export default function AdminCourseDetailPage() {
 
   // Progress adjustment modal
   const [progressTarget, setProgressTarget] = useState<Profile | null>(null);
+  const [exportingStudents, setExportingStudents] = useState<'excel' | 'pdf' | null>(null);
 
   const load = useCallback(async () => {
     if (!courseId) return;
@@ -545,6 +549,51 @@ export default function AdminCourseDetailPage() {
     await load();
   };
 
+  const handleExportCourseStudents = async (kind: 'excel' | 'pdf') => {
+    if (!course || exportingStudents || enrolledStudents.length === 0) return;
+    setExportingStudents(kind);
+    try {
+      const rows: StudentExportRow[] = enrolledStudents.map(({ profile, done, total, percent: pct }) => ({
+        nome: profile.full_name || 'Sem nome',
+        email: profile.email || '—',
+        telefone: profile.phone || '—',
+        nascimento: isoDateToBr(profile.birth_date) || '—',
+        escolaridade: educationLevelLabel(profile.education_level),
+        informatica: computerKnowledgeLabel(profile.computer_knowledge_level),
+        membroIgreja: profile.is_church_member ? 'Sim' : 'Não',
+        cursosProgresso: `${done}/${total} aulas (${pct}%)`,
+        objetivo: profile.course_goal || 'Não informado',
+      }));
+      const slug = course.title
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const meta = {
+        title: `Alunos Inscritos — ${course.title}`,
+        subtitle: `Instrutor: ${course.instructor_name || '—'} · ${rows.length} aluno(s)`,
+        fileBaseName: `alunos-${slug || 'curso'}`,
+        includeRoleAndStatus: false,
+      };
+      if (kind === 'excel') await exportStudentsExcel(rows, meta);
+      else await exportStudentsPdf(rows, meta);
+
+      void logActivity({
+        action: 'report.export',
+        entityType: 'courses',
+        entityId: course.id,
+        entityLabel: `${course.title} (${kind.toUpperCase()})`,
+        details: { format: kind, count: rows.length },
+      });
+      toast('success', `Relatório em ${kind === 'excel' ? 'Excel (.xlsx)' : 'PDF (.pdf)'} gerado!`);
+    } catch (err) {
+      toast('error', (err as Error).message || 'Não foi possível gerar o relatório.');
+    } finally {
+      setExportingStudents(null);
+    }
+  };
+
   /* ----------------------------- RENDER ------------------------------ */
 
   if (loading) return <PageLoader />;
@@ -808,9 +857,37 @@ export default function AdminCourseDetailPage() {
                 onChange={(e) => setStudentFilter(e.target.value)}
               />
             </div>
-            <button type="button" className="btn-primary" onClick={() => setEnrollModal(true)}>
-              <UserPlus className="h-4 w-4" /> Matricular Aluno
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={enrolledStudents.length === 0 || exportingStudents !== null}
+                onClick={() => void handleExportCourseStudents('excel')}
+              >
+                {exportingStudents === 'excel' ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-400" />
+                )}
+                Excel
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={enrolledStudents.length === 0 || exportingStudents !== null}
+                onClick={() => void handleExportCourseStudents('pdf')}
+              >
+                {exportingStudents === 'pdf' ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <FileText className="h-4 w-4 text-sky-400" />
+                )}
+                PDF
+              </button>
+              <button type="button" className="btn-primary" onClick={() => setEnrollModal(true)}>
+                <UserPlus className="h-4 w-4" /> Matricular Aluno
+              </button>
+            </div>
           </div>
 
           {enrolledStudents.length === 0 ? (

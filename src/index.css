@@ -133,6 +133,16 @@
   background-size: auto, auto, 44px 44px, 44px 44px;
 }
 
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
 @keyframes float-gentle {
   0%,
   100% {
@@ -185,6 +195,30 @@
   animation: float-gentle 7s ease-in-out 0.9s infinite;
   will-change: transform;
 }
+.animate-float-card-1 {
+  animation: float 6.5s ease-in-out 0s infinite;
+  will-change: transform;
+}
+.animate-float-card-2 {
+  animation: float 7.4s ease-in-out 0.9s infinite;
+  will-change: transform;
+}
+.animate-float-card-3 {
+  animation: float 8.2s ease-in-out 1.7s infinite;
+  will-change: transform;
+}
+.animate-float-card-4 {
+  animation: float 7s ease-in-out 0.5s infinite;
+  will-change: transform;
+}
+.hero-float-card {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 280ms ease, box-shadow 280ms ease;
+}
+.hero-float-card:hover {
+  transform: translateY(-4px) scale(1.045);
+  border-color: rgb(0 184 255 / 0.65);
+  box-shadow: 0 18px 36px -10px rgb(0 184 255 / 0.28), 0 12px 24px -8px rgb(0 0 0 / 0.6);
+}
 .animate-pulse-dot {
   animation: pulse-dot 2.2s ease-in-out infinite;
 }
@@ -203,6 +237,10 @@
   .animate-float-3,
   .animate-float-4,
   .animate-float-5,
+  .animate-float-card-1,
+  .animate-float-card-2,
+  .animate-float-card-3,
+  .animate-float-card-4,
   .animate-pulse-dot {
     animation: none !important;
   }

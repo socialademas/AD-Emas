@@ -40,6 +40,7 @@ const ACTION_LABELS: Record<string, { label: string; tone: string }> = {
   'user.deactivate': { label: 'Conta desativada', tone: 'bg-red-500/15 text-red-300 ring-red-500/30' },
   'user.church_member_toggle': { label: 'Membro da igreja alterado', tone: 'bg-sky-500/15 text-sky-300 ring-sky-500/30' },
   'logs.prune': { label: 'Logs antigos limpos', tone: 'bg-purple-500/20 text-purple-200 ring-purple-400/40' },
+  'report.export': { label: 'Relatório exportado', tone: 'bg-sky-500/15 text-sky-300 ring-sky-500/30' },
 };
 
 const ENTITY_OPTIONS = [

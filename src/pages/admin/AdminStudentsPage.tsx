@@ -4,6 +4,8 @@ import {
   BookOpen,
   CheckCircle2,
   CheckSquare,
+  FileSpreadsheet,
+  FileText,
   Pencil,
   Search,
   ShieldCheck,
@@ -16,6 +18,8 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAssignRole, ROLE_OPTIONS, roleBadgeClass, roleLabel } from '../../lib/permissions';
+import { exportStudentsExcel, exportStudentsPdf, type StudentExportRow } from '../../lib/exportReports';
+import { logActivity } from '../../lib/activityLog';
 import {
   COMPUTER_KNOWLEDGE_OPTIONS,
   EDUCATION_LEVEL_OPTIONS,
@@ -81,6 +85,7 @@ export default function AdminStudentsPage() {
   const [savingUser, setSavingUser] = useState(false);
   const [busyCourseId, setBusyCourseId] = useState<string | null>(null);
   const [togglingMemberId, setTogglingMemberId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
 
   // Modal de progresso por curso
   const [progressInspect, setProgressInspect] = useState<{ student: Profile; course: Course } | null>(null);
@@ -350,13 +355,100 @@ export default function AdminStudentsPage() {
     await load();
   };
 
+  const buildExportRows = (): StudentExportRow[] =>
+    filtered.map((p) => {
+      const enrolledIds = Array.from(enrollmentsByUser.get(p.id) ?? []);
+      const cursosText =
+        enrolledIds.length === 0
+          ? 'Sem matrícula'
+          : enrolledIds
+              .map((cid) => {
+                const c = courseMap.get(cid);
+                const prog = getUserCourseProgress(p.id, cid);
+                return `${c?.title ?? 'Curso'} (${prog.percent}%)`;
+              })
+              .join('; ');
+      return {
+        nome: p.full_name || 'Sem nome',
+        email: p.email || '—',
+        telefone: p.phone || '—',
+        nascimento: isoDateToBr(p.birth_date) || '—',
+        escolaridade: educationLevelLabel(p.education_level),
+        informatica: computerKnowledgeLabel(p.computer_knowledge_level),
+        membroIgreja: p.is_church_member ? 'Sim' : 'Não',
+        privilegio: roleLabel(p.role),
+        status: p.is_active ? 'Ativo' : 'Desativado',
+        cursosProgresso: cursosText,
+        objetivo: p.course_goal || 'Não informado',
+        cadastro: formatDate(p.created_at),
+      };
+    });
+
+  const handleExport = async (kind: 'excel' | 'pdf') => {
+    if (exporting || filtered.length === 0) return;
+    setExporting(kind);
+    try {
+      const rows = buildExportRows();
+      const filterDesc: string[] = [];
+      if (courseFilter === 'unenrolled') filterDesc.push('Sem matrícula');
+      else if (courseFilter !== 'all') filterDesc.push(`Curso: ${courseMap.get(courseFilter)?.title ?? ''}`);
+      if (memberFilter === 'members') filterDesc.push('Somente membros da igreja');
+      else if (memberFilter === 'non_members') filterDesc.push('Não membros');
+      if (roleFilter !== 'all') filterDesc.push(`Perfil: ${roleLabel(roleFilter)}`);
+
+      const meta = {
+        title: 'Relatório de Alunos e Usuários',
+        subtitle: filterDesc.length > 0 ? `Filtros: ${filterDesc.join(' · ')}` : 'Todos os usuários cadastrados',
+        fileBaseName: 'relatorio-alunos-ad-emas',
+        includeRoleAndStatus: true,
+      };
+
+      if (kind === 'excel') await exportStudentsExcel(rows, meta);
+      else await exportStudentsPdf(rows, meta);
+
+      void logActivity({
+        action: 'report.export',
+        entityType: 'profiles',
+        entityLabel: kind === 'excel' ? 'Relatório Alunos (Excel)' : 'Relatório Alunos (PDF)',
+        details: { format: kind, count: rows.length },
+      });
+      toast('success', `Relatório em ${kind === 'excel' ? 'Excel (.xlsx)' : 'PDF (.pdf)'} gerado com ${rows.length} registro(s)!`);
+    } catch (err) {
+      toast('error', (err as Error).message || 'Não foi possível gerar o relatório.');
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div className="animate-fade-up">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold tracking-tight">Gerenciar Alunos e Usuários</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Consulte todos os cadastrados, perfil socioeducacional, controle interno de membros, matrículas e permissões.
-        </p>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Gerenciar Alunos e Usuários</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Consulte todos os cadastrados, perfil socioeducacional, controle interno de membros, matrículas e permissões.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            disabled={loading || filtered.length === 0 || exporting !== null}
+            onClick={() => void handleExport('excel')}
+          >
+            {exporting === 'excel' ? <Spinner className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4 text-emerald-400" />}
+            Exportar Excel
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            disabled={loading || filtered.length === 0 || exporting !== null}
+            onClick={() => void handleExport('pdf')}
+          >
+            {exporting === 'pdf' ? <Spinner className="h-4 w-4" /> : <FileText className="h-4 w-4 text-sky-400" />}
+            Exportar PDF
+          </button>
+        </div>
       </div>
 
       {error && <Alert className="mb-6">{error}</Alert>}
