@@ -1,31 +1,56 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, BookOpen, ClipboardCheck, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
+import { Activity, ArrowLeftRight, BookOpen, ClipboardCheck, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import {
+  canManageEnrollmentRequests,
+  canManageStudents,
+  canViewLogs,
+  roleBadgeClass,
+  roleLabel,
+} from '../lib/permissions';
 import Logo from './Logo';
 
-const links = [
-  { to: '/admin', label: 'Painel', icon: LayoutDashboard, end: true },
-  { to: '/admin/cursos', label: 'Cursos', icon: BookOpen, end: false },
-  { to: '/admin/solicitacoes', label: 'Solicitações', icon: ClipboardCheck, end: false, showPendingBadge: true },
-  { to: '/admin/alunos', label: 'Alunos', icon: Users, end: false },
-];
-
 export default function AdminLayout() {
-  const { profile, signOut } = useAuth();
+  const { profile, role, signOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
 
+  const allowRequests = canManageEnrollmentRequests(role);
+  const allowStudents = canManageStudents(role);
+  const allowLogs = canViewLogs(role);
+
+  const visibleLinks = useMemo(
+    () => [
+      { to: '/admin', label: 'Painel', icon: LayoutDashboard, end: true, showPendingBadge: false },
+      { to: '/admin/cursos', label: 'Cursos', icon: BookOpen, end: false, showPendingBadge: false },
+      ...(allowRequests
+        ? [{ to: '/admin/solicitacoes', label: 'Solicitações', icon: ClipboardCheck, end: false, showPendingBadge: true }]
+        : []),
+      ...(allowStudents
+        ? [{ to: '/admin/alunos', label: 'Alunos', icon: Users, end: false, showPendingBadge: false }]
+        : []),
+      ...(allowLogs
+        ? [{ to: '/admin/logs', label: 'Logs', icon: Activity, end: false, showPendingBadge: false }]
+        : []),
+    ],
+    [allowRequests, allowStudents, allowLogs],
+  );
+
   const loadPendingCount = useCallback(async () => {
+    if (!allowRequests) {
+      setPendingCount(0);
+      return;
+    }
     const { count, error } = await supabase
       .from('enrollments')
       .select('*', { count: 'exact', head: true })
       .eq('status', 'pending');
     if (!error && typeof count === 'number') setPendingCount(count);
-  }, []);
+  }, [allowRequests]);
 
   useEffect(() => {
     void loadPendingCount();
@@ -63,8 +88,8 @@ export default function AdminLayout() {
           <Link to="/admin" onClick={() => setOpen(false)}>
             <Logo size={36} />
           </Link>
-          <div className="mt-3 inline-flex rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-            Gerenciador
+          <div className={`mt-3 inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${roleBadgeClass(role)}`}>
+            {roleLabel(role)}
           </div>
         </div>
         {open && (
@@ -74,7 +99,7 @@ export default function AdminLayout() {
         )}
       </div>
       <nav className="flex flex-col gap-1" aria-label="Menu do Gerenciador">
-        {links.map((l) => (
+        {visibleLinks.map((l) => (
           <NavLink key={l.to} to={l.to} end={l.end} className={linkClass} onClick={() => setOpen(false)}>
             <l.icon className="h-4 w-4 shrink-0" />
             <span className="flex-1">{l.label}</span>

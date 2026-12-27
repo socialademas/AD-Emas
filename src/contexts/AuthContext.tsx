@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { appUrl, normalizeCourseGoal } from '../lib/format';
-import type { ComputerKnowledgeLevel, EducationLevel, Profile } from '../types/database';
+import { isAdminRole, isEditorRole, isStaffRole, isSuperAdminRole } from '../lib/permissions';
+import type { ComputerKnowledgeLevel, EducationLevel, Profile, Role } from '../types/database';
 
 export interface SignUpData {
   fullName: string;
@@ -30,7 +31,15 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
+  role: Role | null;
+  /** True para admin e super_admin (acesso administrativo completo, exceto logs que exige isSuperAdmin). */
   isAdmin: boolean;
+  /** True apenas para super_admin (acesso irrestrito + Logs). */
+  isSuperAdmin: boolean;
+  /** True para editor (Dashboard + Conteúdo de Cursos). */
+  isEditor: boolean;
+  /** True para editor, admin ou super_admin (pode acessar /admin e revisar conteúdos). */
+  isStaff: boolean;
   loading: boolean;
   recoveryMode: boolean;
   signIn: (email: string, password: string) => Promise<void>;
@@ -193,21 +202,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [userId, loadProfile]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({
-      session,
-      user,
-      profile,
-      isAdmin: profile?.role === 'admin',
-      loading: sessionLoading || (userId !== null && loadedProfileFor !== userId),
-      recoveryMode,
-      signIn,
-      signUp,
-      signOut,
-      sendPasswordReset,
-      updatePassword,
-      deleteOwnAccount,
-      refreshProfile,
-    }),
+    () => {
+      const role = profile?.role ?? null;
+      return {
+        session,
+        user,
+        profile,
+        role,
+        isAdmin: isAdminRole(role),
+        isSuperAdmin: isSuperAdminRole(role),
+        isEditor: isEditorRole(role),
+        isStaff: isStaffRole(role),
+        loading: sessionLoading || (userId !== null && loadedProfileFor !== userId),
+        recoveryMode,
+        signIn,
+        signUp,
+        signOut,
+        sendPasswordReset,
+        updatePassword,
+        deleteOwnAccount,
+        refreshProfile,
+      };
+    },
     [session, user, profile, sessionLoading, loadedProfileFor, userId, recoveryMode, signIn, signUp, signOut, sendPasswordReset, updatePassword, deleteOwnAccount, refreshProfile],
   );
 

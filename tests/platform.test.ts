@@ -77,7 +77,8 @@ describe('Formatação, Máscaras, Data de Nascimento, Labels, UUID e Resoluçã
     assert.equal(formatSeconds(125), '2:05');
     assert.equal(formatSeconds(3725), '1:02:05');
     assert.equal(parseTimeInput('2:05'), 125);
-    assert.equal(initials('Ednaldo'), 'E');
+    assert.equal(initials('Edinaldo'), 'E');
+    assert.equal(initials('Edinaldo Rodrigues'), 'ER');
     assert.equal(initials('João da Silva'), 'JS');
   });
 
@@ -480,5 +481,76 @@ describe('Fluxos E2E de Segurança, RLS, Progresso, Cascata e Exclusão de Conta
     assert.equal(passRes.error, null);
     assert.equal((passRes.data as { score_percent: number; passed: boolean }).score_percent, 100);
     assert.equal((passRes.data as { passed: boolean }).passed, true);
+  });
+
+  it('RBAC em 3 camadas (Super Admin, Admin, Editor) e isolamento de Logs de Atividade', async () => {
+    const courseId = '11111111-1111-4111-8111-111111111111';
+    const studentId = '00000000-0000-4000-8000-000000000002';
+
+    // 1. EDITOR: gerencia conteúdo de cursos, mas NÃO acessa Alunos Inscritos, Provas nem Logs
+    await localSupabaseClient.auth.signInWithPassword({ email: 'editor@ademas.com', password: 'editor123' });
+
+    const editorCreateCourse = await localSupabaseClient
+      .from('courses')
+      .insert({ title: '[TESTE] Curso Editor', is_hidden: true })
+      .select()
+      .single();
+    assert.equal(editorCreateCourse.error, null, 'Editor deve poder criar curso');
+
+    const editorLogs = await localSupabaseClient.from('activity_logs').select('*');
+    assert.equal((editorLogs.data as unknown[]).length, 0, 'Editor não pode ver logs');
+
+    const editorExams = await localSupabaseClient.from('course_exams').select('*');
+    assert.equal((editorExams.data as unknown[]).length, 0, 'Editor não pode acessar provas');
+
+    const editorCreateExam = await localSupabaseClient
+      .from('course_exams')
+      .insert({ course_id: (editorCreateCourse.data as { id: string }).id, title: 'Prova indevida' });
+    assert.notEqual(editorCreateExam.error, null, 'Editor não pode criar prova');
+
+    const editorEnrollments = await localSupabaseClient.from('enrollments').select('*');
+    assert.equal((editorEnrollments.data as unknown[]).length, 0, 'Editor não pode ver matrículas de alunos');
+
+    // 2. ADMIN: acesso completo (alunos, provas, cursos), EXCETO Logs e promoção para super_admin
+    await localSupabaseClient.auth.signInWithPassword({ email: 'gerente@ademas.com', password: 'admin123' });
+
+    const adminExams = await localSupabaseClient.from('course_exams').select('*');
+    assert.equal((adminExams.data as unknown[]).length > 0, true, 'Admin pode gerenciar provas');
+
+    const adminLogs = await localSupabaseClient.from('activity_logs').select('*');
+    assert.equal((adminLogs.data as unknown[]).length, 0, 'Admin NÃO pode visualizar logs');
+
+    const adminDeleteLogs = await localSupabaseClient.from('activity_logs').delete().lt('created_at', '2999-01-01');
+    assert.notEqual(adminDeleteLogs.error, null, 'Admin NÃO pode apagar logs');
+
+    const adminPromoteSuper = await localSupabaseClient
+      .from('profiles')
+      .update({ role: 'super_admin' })
+      .eq('id', studentId);
+    assert.notEqual(adminPromoteSuper.error, null, 'Admin não pode promover para Super Admin');
+
+    const adminPromoteEditor = await localSupabaseClient
+      .from('profiles')
+      .update({ role: 'editor' })
+      .eq('id', studentId);
+    assert.equal(adminPromoteEditor.error, null, 'Admin pode promover aluno para Editor');
+
+    // 3. SUPER ADMIN: acesso irrestrito, incluindo leitura e gestão de Logs
+    await localSupabaseClient.auth.signInWithPassword({ email: 'admin@ademas.com', password: 'admin123' });
+
+    const superLogs = await localSupabaseClient.from('activity_logs').select('*');
+    const logRows = superLogs.data as { action: string; entity_label: string }[];
+    assert.equal(logRows.length >= 2, true, 'Super Admin visualiza os logs registrados');
+    assert.equal(
+      logRows.some((l) => l.action === 'course.insert' && l.entity_label === '[TESTE] Curso Editor'),
+      true,
+      'Log de criação de curso pelo Editor foi registrado',
+    );
+    assert.equal(
+      logRows.some((l) => l.action === 'user.role_change'),
+      true,
+      'Log de alteração de privilégio foi registrado',
+    );
+    void courseId;
   });
 });

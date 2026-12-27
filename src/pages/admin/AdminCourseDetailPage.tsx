@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
+import { canManageCourseExams, canManageCourseStudents } from '../../lib/permissions';
 import type { Course, Enrollment, Lesson, LessonProgress, Module, Profile, ReleaseMode } from '../../types/database';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
@@ -95,7 +96,9 @@ function parseOptionalInt(raw: string): number | null {
 
 export default function AdminCourseDetailPage() {
   const { courseId } = useParams();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, role } = useAuth();
+  const allowStudentsTab = canManageCourseStudents(role);
+  const allowExamTab = canManageCourseExams(role);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -136,8 +139,12 @@ export default function AdminCourseDetailPage() {
       const [cRes, mRes, eRes, pRes] = await Promise.all([
         supabase.from('courses').select('*').eq('id', courseId).maybeSingle(),
         supabase.from('modules').select('*').eq('course_id', courseId).order('order_index').order('created_at'),
-        supabase.from('enrollments').select('*').eq('course_id', courseId).order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*').order('full_name'),
+        allowStudentsTab
+          ? supabase.from('enrollments').select('*').eq('course_id', courseId).order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+        allowStudentsTab
+          ? supabase.from('profiles').select('*').order('full_name')
+          : Promise.resolve({ data: [], error: null }),
       ]);
       if (cRes.error) throw cRes.error;
       if (mRes.error) throw mRes.error;
@@ -160,7 +167,7 @@ export default function AdminCourseDetailPage() {
       }
 
       let progRows: LessonProgress[] = [];
-      if (lessonRows.length > 0) {
+      if (allowStudentsTab && lessonRows.length > 0) {
         const { data: prData, error: prErr } = await supabase
           .from('lesson_progress')
           .select('*')
@@ -185,7 +192,7 @@ export default function AdminCourseDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [courseId]);
+  }, [courseId, allowStudentsTab]);
 
   useEffect(() => {
     setLoading(true);
@@ -567,8 +574,8 @@ export default function AdminCourseDetailPage() {
             {course.is_hidden && <HiddenBadge />}
           </div>
           <p className="mt-1 text-sm text-slate-400">
-            Instrutor: {course.instructor_name || '—'} · {modules.length} módulo(s) · {lessons.length} aula(s) · {enrollments.length}{' '}
-            inscrito(s)
+            Instrutor: {course.instructor_name || '—'} · {modules.length} módulo(s) · {lessons.length} aula(s)
+            {allowStudentsTab ? ` · ${enrollments.length} inscrito(s)` : ''}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -581,7 +588,7 @@ export default function AdminCourseDetailPage() {
         </div>
       </div>
 
-      {/* Abas */}
+      {/* Abas (Editor vê exclusivamente a aba Conteúdo) */}
       <div className="mb-6 flex flex-wrap gap-2 border-b border-white/10">
         <button
           type="button"
@@ -592,29 +599,33 @@ export default function AdminCourseDetailPage() {
         >
           <Layers className="h-4 w-4" /> Conteúdo ({modules.length})
         </button>
-        <button
-          type="button"
-          onClick={() => setTab('students')}
-          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
-            tab === 'students' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
-          }`}
-        >
-          <Users className="h-4 w-4" /> Alunos Inscritos no Curso ({enrollments.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('exam')}
-          className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
-            tab === 'exam' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
-          }`}
-        >
-          <ClipboardList className="h-4 w-4" /> Prova
-        </button>
+        {allowStudentsTab && (
+          <button
+            type="button"
+            onClick={() => setTab('students')}
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+              tab === 'students' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <Users className="h-4 w-4" /> Alunos Inscritos no Curso ({enrollments.length})
+          </button>
+        )}
+        {allowExamTab && (
+          <button
+            type="button"
+            onClick={() => setTab('exam')}
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+              tab === 'exam' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4" /> Prova
+          </button>
+        )}
       </div>
 
-      {tab === 'exam' ? (
+      {tab === 'exam' && allowExamTab ? (
         <AdminCourseExamTab courseId={course.id} courseTitle={course.title} profiles={allProfiles} />
-      ) : tab === 'content' ? (
+      ) : tab === 'content' || !allowStudentsTab ? (
         <div className="space-y-5">
           <div className="flex justify-end">
             <button type="button" className="btn-primary" onClick={openNewModule}>
@@ -1069,6 +1080,7 @@ export default function AdminCourseDetailPage() {
                 {lessonForm.video_embed_url.trim() ? (
                   <VideoPlayer
                     url={lessonForm.video_embed_url}
+                    title={lessonForm.title}
                     startSeconds={previewStart}
                     endSeconds={previewEnd}
                     onDuration={(d) => {

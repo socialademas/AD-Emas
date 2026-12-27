@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, KeyRound, Save, Trash2, UserCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { translateAuthError, useAuth } from '../../contexts/AuthContext';
+import { roleLabel } from '../../lib/permissions';
 import { Alert, Modal, Spinner, useToast } from '../../components/ui';
 import {
   formatDate,
@@ -146,7 +147,7 @@ export default function ProfilePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Meu Perfil</h1>
           <p className="text-sm text-slate-400">
-            {profile?.role === 'admin' ? 'Administrador' : 'Aluno'}
+            {roleLabel(profile?.role)}
             {profile?.created_at && ` · desde ${formatDate(profile.created_at)}`}
           </p>
         </div>

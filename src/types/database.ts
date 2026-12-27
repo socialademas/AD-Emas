@@ -1,4 +1,4 @@
-export type Role = 'student' | 'admin';
+export type Role = 'student' | 'editor' | 'admin' | 'super_admin';
 export type ReleaseMode = 'locked' | 'unlocked' | 'scheduled';
 export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
 export type EducationLevel = 'nenhum' | 'fundamental' | 'medio' | 'superior';
@@ -155,4 +155,18 @@ export interface ExamAttempt {
   total_questions: number;
   passed: boolean;
   submitted_at: string;
+}
+
+export interface ActivityLog {
+  id: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  actor_email: string | null;
+  actor_role: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  entity_label: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
 }

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
+import { canAssignRole, ROLE_OPTIONS, roleBadgeClass, roleLabel } from '../../lib/permissions';
 import {
   COMPUTER_KNOWLEDGE_OPTIONS,
   EDUCATION_LEVEL_OPTIONS,
@@ -55,7 +56,7 @@ interface EditUserForm {
 }
 
 export default function AdminStudentsPage() {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, role: currentRole, isSuperAdmin } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -246,8 +247,14 @@ export default function AdminStudentsPage() {
       birthDateIso = parsed.iso;
     }
 
-    if (editForm.id === currentUser?.id && editForm.role !== 'admin') {
-      return toast('error', 'Você não pode remover o seu próprio papel de administrador.');
+    if (editForm.id === currentUser?.id && editForm.role !== currentRole) {
+      return toast('error', 'Você não pode alterar o seu próprio nível de privilégio.');
+    }
+    if (selectedUser?.role === 'super_admin' && !isSuperAdmin) {
+      return toast('error', 'Apenas um Super Admin pode editar outro Super Admin.');
+    }
+    if (!canAssignRole(currentRole, editForm.role)) {
+      return toast('error', 'Você não tem permissão para atribuir o nível Super Admin.');
     }
 
     setSavingUser(true);
@@ -398,7 +405,9 @@ export default function AdminStudentsPage() {
         >
           <option value="all">Todos os perfis</option>
           <option value="student">Apenas alunos</option>
+          <option value="editor">Apenas editores</option>
           <option value="admin">Apenas administradores</option>
+          <option value="super_admin">Apenas Super Admins</option>
         </select>
       </div>
 
@@ -425,9 +434,9 @@ export default function AdminStudentsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
-                      {p.role === 'admin' && (
-                        <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
-                          <ShieldCheck className="h-3 w-3" /> Admin
+                      {p.role !== 'student' && (
+                        <span className={`badge ${roleBadgeClass(p.role)}`}>
+                          <ShieldCheck className="h-3 w-3" /> {roleLabel(p.role)}
                         </span>
                       )}
                       {!p.is_active && (
@@ -591,9 +600,9 @@ export default function AdminStudentsPage() {
                         <td className="px-4 py-4">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
-                            {p.role === 'admin' && (
-                              <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
-                                <ShieldCheck className="h-3 w-3" /> Admin
+                            {p.role !== 'student' && (
+                              <span className={`badge ${roleBadgeClass(p.role)}`}>
+                                <ShieldCheck className="h-3 w-3" /> {roleLabel(p.role)}
                               </span>
                             )}
                             {!p.is_active && (
@@ -866,17 +875,20 @@ export default function AdminStudentsPage() {
 
               <div>
                 <label className="label" htmlFor="edit-user-role">
-                  Perfil de acesso
+                  Nível de privilégio (RBAC)
                 </label>
                 <select
                   id="edit-user-role"
                   className="input"
                   value={editForm.role}
-                  disabled={editForm.id === currentUser?.id}
+                  disabled={editForm.id === currentUser?.id || (selectedUser.role === 'super_admin' && !isSuperAdmin)}
                   onChange={(e) => setEditForm({ ...editForm, role: e.target.value as Role })}
                 >
-                  <option value="student">Aluno</option>
-                  <option value="admin">Administrador</option>
+                  {ROLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value} disabled={!canAssignRole(currentRole, opt.value)}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 

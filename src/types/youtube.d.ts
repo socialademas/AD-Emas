@@ -11,7 +11,9 @@ declare namespace YT {
     origin?: string;
     enablejsapi?: 0 | 1;
     fs?: 0 | 1;
+    disablekb?: 0 | 1;
     iv_load_policy?: 1 | 3;
+    cc_load_policy?: 0 | 1;
   }
 
   interface PlayerEvent {
@@ -43,6 +45,12 @@ declare namespace YT {
     getCurrentTime(): number;
     getDuration(): number;
     getPlayerState(): number;
+    mute(): void;
+    unMute(): void;
+    isMuted(): boolean;
+    getVolume(): number;
+    setVolume(volume: number): void;
+    unloadModule?(moduleName: string): void;
     destroy(): void;
   }
 

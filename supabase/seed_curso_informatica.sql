@@ -9,7 +9,7 @@
 --   Título:      Curso de Informática
 --   Subtítulo:   Aprenda, conecte-se e prepare-se para o futuro!
 --   Descrição:   Capacitação para a comunidade com aulas práticas.
---   Instrutor:   Ednaldo
+--   Instrutor:   Edinaldo Rodrigues
 --   Local:       Templo Central da Assembleia de Deus — Emas - PB
 --   Capa 16:9:   /assets/banner-informatica-16x9.jpg
 --   Flyer 9:16:  /assets/flyer-informatica-9x16.jpg
@@ -40,7 +40,7 @@ begin
     values (
       'Curso de Informática',
       'Capacitação para a comunidade com aulas práticas.',
-      'Ednaldo',
+      'Edinaldo Rodrigues',
       '/assets/banner-informatica-16x9.jpg',
       false
     )
@@ -48,7 +48,7 @@ begin
   else
     update public.courses
        set description     = 'Capacitação para a comunidade com aulas práticas.',
-           instructor_name = 'Ednaldo',
+           instructor_name = 'Edinaldo Rodrigues',
            thumbnail_url   = '/assets/banner-informatica-16x9.jpg',
            is_hidden       = false
      where id = v_course_id;
@@ -74,7 +74,7 @@ begin
     values (
       v_course_id,
       'Módulo 01 — Boas-vindas e Introdução à Informática',
-      'Apresentação do Curso de Informática com o instrutor Ednaldo, funcionamento da plataforma e primeiros passos práticos.',
+      'Apresentação do Curso de Informática com o instrutor Edinaldo Rodrigues, funcionamento da plataforma e primeiros passos práticos.',
       0,
       false
     )
@@ -106,7 +106,7 @@ begin
     values (
       v_module_id,
       'Aula 01 — Boas-vindas e Apresentação do Curso',
-      'Boas-vindas ao Curso de Informática da Assembleia de Deus — Emas - PB com o instrutor Ednaldo. Nesta aula inicial você conhece a proposta de capacitação prática, o funcionamento dos módulos e como acompanhar sua evolução. (Edite o link de incorporação, duração e recorte no painel Admin).',
+      'Boas-vindas ao Curso de Informática da Assembleia de Deus — Emas - PB com o instrutor Edinaldo Rodrigues. Nesta aula inicial você conhece a proposta de capacitação prática, o funcionamento dos módulos e como acompanhar sua evolução. (Edite o link de incorporação, duração e recorte no painel Admin).',
       null, -- Cole o link embed/YouTube em /admin/cursos/:courseId
       null, -- Link opcional de apostila/material complementar
       300,  -- Duração padrão (5 min) — ajustável no Admin

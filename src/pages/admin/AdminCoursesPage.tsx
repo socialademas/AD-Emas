@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, Eye, EyeOff, GraduationCap, Layers, Pencil, Plus, Settings2, Trash2, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../contexts/AuthContext';
+import { canManageCourseStudents } from '../../lib/permissions';
 import type { Course } from '../../types/database';
 import { HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
@@ -30,6 +32,8 @@ const EMPTY_FORM: CourseForm = {
 };
 
 export default function AdminCoursesPage() {
+  const { role } = useAuth();
+  const allowStudents = canManageCourseStudents(role);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -47,7 +51,9 @@ export default function AdminCoursesPage() {
       const [cRes, mRes, eRes] = await Promise.all([
         supabase.from('courses').select('*').order('created_at', { ascending: true }),
         supabase.from('modules').select('id, course_id'),
-        supabase.from('enrollments').select('id, course_id, status'),
+        allowStudents
+          ? supabase.from('enrollments').select('id, course_id, status')
+          : Promise.resolve({ data: [], error: null }),
       ]);
       if (cRes.error) throw cRes.error;
       if (mRes.error) throw mRes.error;
@@ -74,7 +80,7 @@ export default function AdminCoursesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [allowStudents]);
 
   useEffect(() => {
     void load();
@@ -210,9 +216,11 @@ export default function AdminCoursesPage() {
                   <span className="inline-flex items-center gap-1">
                     <Layers className="h-3.5 w-3.5 text-sky-400" /> {c.modulesCount} módulo(s)
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="h-3.5 w-3.5 text-sky-400" /> {c.enrollmentsCount} aluno(s) inscrito(s)
-                  </span>
+                  {allowStudents && (
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5 text-sky-400" /> {c.enrollmentsCount} aluno(s) inscrito(s)
+                    </span>
+                  )}
                 </div>
 
                 <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-white/10 pt-4 mt-5">
@@ -305,7 +313,7 @@ export default function AdminCoursesPage() {
                 className="input"
                 value={form.instructor_name}
                 onChange={(e) => setForm({ ...form, instructor_name: e.target.value })}
-                placeholder="Ex.: Ednaldo"
+                placeholder="Ex.: Edinaldo Rodrigues"
               />
             </div>
             <div>

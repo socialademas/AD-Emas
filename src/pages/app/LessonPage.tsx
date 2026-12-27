@@ -216,6 +216,17 @@ export default function LessonPage() {
 
               <VideoPlayer
                 url={lesson.video_embed_url}
+                title={lesson.title}
+                nextLesson={
+                  nextLesson
+                    ? {
+                        title: nextLesson.title,
+                        to: `/app/curso/${course.id}/modulo/${nextLesson.moduleId}/aula/${nextLesson.id}`,
+                        locked: !nextOpenable,
+                        lockLabel: !nextOpenable ? lockReason(nextLesson) : undefined,
+                      }
+                    : null
+                }
                 startSeconds={lesson.start_seconds}
                 endSeconds={lesson.end_seconds}
                 initialWatched={initialWatched}

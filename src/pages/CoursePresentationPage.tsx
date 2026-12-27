@@ -436,7 +436,7 @@ export default function CoursePresentationPage() {
                     <div className="overflow-hidden rounded-2xl border border-white/15 bg-navy-900 shadow-2xl shadow-black/50">
                       <img
                         src={assetUrl(DADOS_EXTRAS_INFORMATICA.flyer9x16)}
-                        alt={`Cartaz oficial do ${course.title} — Instrutor ${course.instructor_name ?? 'Ednaldo'}`}
+                        alt={`Cartaz oficial do ${course.title} — Instrutor ${course.instructor_name ?? 'Edinaldo Rodrigues'}`}
                         loading="lazy"
                         className="aspect-[9/16] w-full object-cover"
                       />
@@ -453,7 +453,7 @@ export default function CoursePresentationPage() {
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-300">Sobre o Instrutor</p>
                     <h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                      Aulas práticas com o instrutor {course.instructor_name || 'Ednaldo'}
+                      Aulas práticas com o instrutor {course.instructor_name || 'Edinaldo Rodrigues'}
                     </h2>
                     <p className="mt-4 leading-relaxed text-slate-300">
                       Realizado pela <strong className="text-white">{INSTITUICAO}</strong> no{' '}

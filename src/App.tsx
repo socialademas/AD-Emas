@@ -23,6 +23,7 @@ const AdminCoursesPage = lazy(() => import('./pages/admin/AdminCoursesPage'));
 const AdminCourseDetailPage = lazy(() => import('./pages/admin/AdminCourseDetailPage'));
 const AdminStudentsPage = lazy(() => import('./pages/admin/AdminStudentsPage'));
 const AdminEnrollmentRequestsPage = lazy(() => import('./pages/admin/AdminEnrollmentRequestsPage'));
+const AdminLogsPage = lazy(() => import('./pages/admin/AdminLogsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function ScrollToTop() {
@@ -60,13 +61,20 @@ export default function App() {
             </Route>
           </Route>
 
-          <Route element={<ProtectedRoute requireAdmin />}>
+          <Route element={<ProtectedRoute allowedRoles={['editor', 'admin', 'super_admin']} />}>
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<AdminDashboardPage />} />
               <Route path="cursos" element={<AdminCoursesPage />} />
               <Route path="cursos/:courseId" element={<AdminCourseDetailPage />} />
-              <Route path="solicitacoes" element={<AdminEnrollmentRequestsPage />} />
-              <Route path="alunos" element={<AdminStudentsPage />} />
+
+              <Route element={<ProtectedRoute allowedRoles={['admin', 'super_admin']} />}>
+                <Route path="solicitacoes" element={<AdminEnrollmentRequestsPage />} />
+                <Route path="alunos" element={<AdminStudentsPage />} />
+              </Route>
+
+              <Route element={<ProtectedRoute allowedRoles={['super_admin']} />}>
+                <Route path="logs" element={<AdminLogsPage />} />
+              </Route>
             </Route>
           </Route>
 

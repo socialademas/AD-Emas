@@ -15,6 +15,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { sendEnrollmentApprovalEmail } from '../../lib/enrollmentEmail';
+import { logActivity } from '../../lib/activityLog';
 import type { Course, Enrollment, EnrollmentStatus, Profile } from '../../types/database';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, useToast } from '../../components/ui';
 import {
@@ -183,6 +184,13 @@ export default function AdminEnrollmentRequestsPage() {
 
       // Dispara o e-mail automático via Edge Function sem quebrar a aprovação no banco
       const emailRes = await sendEnrollmentApprovalEmail(enrollment.id);
+      void logActivity({
+        action: emailRes.sent ? 'enrollment.email_sent' : 'enrollment.email_failed',
+        entityType: 'system',
+        entityId: enrollment.id,
+        entityLabel: studentName,
+        details: emailRes.sent ? { recipient: emailRes.recipient ?? student?.email } : { error: emailRes.error },
+      });
       if (emailRes.sent) {
         toast('success', `Inscrição de ${studentName} aprovada e e-mail enviado para ${emailRes.recipient ?? student?.email}!`);
       } else {
@@ -624,19 +632,7 @@ export default function AdminEnrollmentRequestsPage() {
                             </button>
                           )}
 
-                          {req.status === 'approved' && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm w-full"
-                      disabled={busy}
-                      onClick={() => void resendApprovalEmail(req)}
-                    >
-                      {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Mail className="h-3.5 w-3.5" />}
-                      Reenviar e-mail
-                    </button>
-                  )}
-
-                  {req.status === 'rejected' && (
+                          {req.status === 'rejected' && (
                             <button
                               type="button"
                               className="btn-secondary btn-sm"

@@ -1,5 +1,6 @@
 import type { Session, User } from '@supabase/supabase-js';
 import type {
+  ActivityLog,
   ComputerKnowledgeLevel,
   Course,
   CourseExam,
@@ -13,6 +14,7 @@ import type {
   Module,
   Profile,
   ReleaseMode,
+  Role,
 } from '../types/database';
 
 const STORAGE_KEY = 'ad_emas_local_db_v1';
@@ -38,14 +40,27 @@ interface LocalDatabase {
   course_exams: CourseExam[];
   exam_questions: ExamQuestion[];
   exam_attempts: ExamAttempt[];
+  activity_logs: ActivityLog[];
 }
 
 export const LOCAL_TEST_ACCOUNTS = [
   {
-    label: 'Admin',
+    label: 'Super Admin',
     email: 'admin@ademas.com',
     password: 'admin123',
-    description: 'Acesso total ao /admin e revisão de aulas ocultas/bloqueadas',
+    description: 'Acesso total irrestrito, incluindo Logs de atividade e privilégios',
+  },
+  {
+    label: 'Admin',
+    email: 'gerente@ademas.com',
+    password: 'admin123',
+    description: 'Acesso completo ao painel, exceto Logs de atividade',
+  },
+  {
+    label: 'Editor',
+    email: 'editor@ademas.com',
+    password: 'editor123',
+    description: 'Acesso apenas ao Dashboard e Conteúdo de Cursos (sem Alunos e Provas)',
   },
   {
     label: 'Aluno (Matriculado)',
@@ -64,6 +79,8 @@ export const LOCAL_TEST_ACCOUNTS = [
 const ADMIN_ID = '00000000-0000-4000-8000-000000000001';
 const STUDENT_ID = '00000000-0000-4000-8000-000000000002';
 const UNENROLLED_ID = '00000000-0000-4000-8000-000000000003';
+const MANAGER_ADMIN_ID = '00000000-0000-4000-8000-000000000004';
+const EDITOR_ID = '00000000-0000-4000-8000-000000000005';
 const COURSE_INFORMATICA_ID = '11111111-1111-4111-8111-111111111111';
 const MOD_1_ID = '22222222-2222-4222-8222-222222222201';
 const MOD_2_ID = '22222222-2222-4222-8222-222222222202';
@@ -95,7 +112,23 @@ function createInitialSeed(): LocalDatabase {
         email: 'admin@ademas.com',
         password: 'admin123',
         banned: false,
-        user_metadata: { full_name: 'Administrador AD Emas', phone: '(83) 99999-0001' },
+        user_metadata: { full_name: 'Super Admin AD Emas', phone: '(83) 99999-0001' },
+        created_at: nowIso,
+      },
+      {
+        id: MANAGER_ADMIN_ID,
+        email: 'gerente@ademas.com',
+        password: 'admin123',
+        banned: false,
+        user_metadata: { full_name: 'Administrador AD Emas', phone: '(83) 99999-0004' },
+        created_at: nowIso,
+      },
+      {
+        id: EDITOR_ID,
+        email: 'editor@ademas.com',
+        password: 'editor123',
+        banned: false,
+        user_metadata: { full_name: 'Editor de Conteúdo', phone: '(83) 99999-0005' },
         created_at: nowIso,
       },
       {
@@ -118,14 +151,40 @@ function createInitialSeed(): LocalDatabase {
     profiles: [
       {
         id: ADMIN_ID,
-        full_name: 'Administrador AD Emas',
+        full_name: 'Super Admin AD Emas',
         email: 'admin@ademas.com',
         phone: '(83) 99999-0001',
         birth_date: '1988-05-12',
         education_level: 'superior',
         computer_knowledge_level: 'avancado',
         is_church_member: true,
+        role: 'super_admin',
+        is_active: true,
+        created_at: nowIso,
+      },
+      {
+        id: MANAGER_ADMIN_ID,
+        full_name: 'Administrador AD Emas',
+        email: 'gerente@ademas.com',
+        phone: '(83) 99999-0004',
+        birth_date: '1990-02-14',
+        education_level: 'superior',
+        computer_knowledge_level: 'avancado',
+        is_church_member: true,
         role: 'admin',
+        is_active: true,
+        created_at: nowIso,
+      },
+      {
+        id: EDITOR_ID,
+        full_name: 'Editor de Conteúdo',
+        email: 'editor@ademas.com',
+        phone: '(83) 99999-0005',
+        birth_date: '1995-07-08',
+        education_level: 'medio',
+        computer_knowledge_level: 'intermediario',
+        is_church_member: true,
+        role: 'editor',
         is_active: true,
         created_at: nowIso,
       },
@@ -163,7 +222,7 @@ function createInitialSeed(): LocalDatabase {
         id: COURSE_INFORMATICA_ID,
         title: 'Curso de Informática',
         description: 'Capacitação para a comunidade com aulas práticas.',
-        instructor_name: 'Ednaldo',
+        instructor_name: 'Edinaldo Rodrigues',
         thumbnail_url: '/assets/banner-informatica-16x9.jpg',
         is_hidden: false,
         created_at: nowIso,
@@ -175,7 +234,7 @@ function createInitialSeed(): LocalDatabase {
         course_id: COURSE_INFORMATICA_ID,
         title: 'Módulo 01 — Boas-vindas e Introdução à Informática',
         description:
-          'Apresentação do Curso de Informática com o instrutor Ednaldo, funcionamento da plataforma e primeiros passos práticos.',
+          'Apresentação do Curso de Informática com o instrutor Edinaldo Rodrigues, funcionamento da plataforma e primeiros passos práticos.',
         order_index: 0,
         is_hidden: false,
         created_at: nowIso,
@@ -329,6 +388,21 @@ function createInitialSeed(): LocalDatabase {
       },
     ],
     exam_attempts: [],
+    activity_logs: [
+      {
+        id: '77777777-7777-4777-8777-777777777701',
+        actor_id: ADMIN_ID,
+        actor_name: 'Super Admin AD Emas',
+        actor_email: 'admin@ademas.com',
+        actor_role: 'super_admin',
+        action: 'course.insert',
+        entity_type: 'courses',
+        entity_id: COURSE_INFORMATICA_ID,
+        entity_label: 'Curso de Informática',
+        details: { instructor_name: 'Edinaldo Rodrigues' },
+        created_at: nowIso,
+      },
+    ],
   };
 }
 
@@ -340,6 +414,7 @@ function readDb(): LocalDatabase {
       parsed.course_exams = parsed.course_exams ?? [];
       parsed.exam_questions = parsed.exam_questions ?? [];
       parsed.exam_attempts = parsed.exam_attempts ?? [];
+      parsed.activity_logs = parsed.activity_logs ?? [];
       return parsed;
     }
   } catch {
@@ -422,11 +497,47 @@ function isLessonReleased(mode: ReleaseMode, releaseAt: string | null): boolean 
   return false;
 }
 
-function getActor(db: LocalDatabase): { uid: string | null; isAdmin: boolean } {
+function getActor(db: LocalDatabase): {
+  uid: string | null;
+  role: Role | null;
+  isSuperAdmin: boolean;
+  isAdmin: boolean;
+  isStaff: boolean;
+} {
   const uid = currentUserId();
-  if (!uid) return { uid: null, isAdmin: false };
+  if (!uid) return { uid: null, role: null, isSuperAdmin: false, isAdmin: false, isStaff: false };
   const prof = db.profiles.find((p) => p.id === uid);
-  return { uid, isAdmin: Boolean(prof && prof.role === 'admin' && prof.is_active) };
+  if (!prof || !prof.is_active) return { uid, role: null, isSuperAdmin: false, isAdmin: false, isStaff: false };
+  const role = prof.role;
+  const isSuperAdmin = role === 'super_admin';
+  const isAdmin = role === 'admin' || role === 'super_admin';
+  const isStaff = role === 'editor' || isAdmin;
+  return { uid, role, isSuperAdmin, isAdmin, isStaff };
+}
+
+function recordLocalLog(
+  db: LocalDatabase,
+  uid: string | null,
+  action: string,
+  entityType: string,
+  entityId: string | null,
+  entityLabel: string | null,
+  details: Record<string, unknown> = {},
+): void {
+  const actor = uid ? db.profiles.find((p) => p.id === uid) : null;
+  db.activity_logs.unshift({
+    id: uuid(),
+    actor_id: uid,
+    actor_name: actor?.full_name ?? 'Sistema',
+    actor_email: actor?.email ?? null,
+    actor_role: actor?.role ?? 'system',
+    action,
+    entity_type: entityType,
+    entity_id: entityId,
+    entity_label: entityLabel,
+    details,
+    created_at: new Date().toISOString(),
+  });
 }
 
 function isEnrolledIn(db: LocalDatabase, uid: string | null, courseId: string): boolean {
@@ -445,8 +556,14 @@ function canViewModule(db: LocalDatabase, uid: string | null, moduleId: string):
 type TableName = keyof Omit<LocalDatabase, 'users'>;
 
 function visibleRows(db: LocalDatabase, table: TableName): Record<string, unknown>[] {
-  const { uid, isAdmin } = getActor(db);
+  const { uid, isSuperAdmin, isAdmin, isStaff } = getActor(db);
+  if (table === 'activity_logs') {
+    return isSuperAdmin ? db.activity_logs.map((l) => ({ ...l })) : [];
+  }
   if (isAdmin) return [...(db[table] as unknown as Record<string, unknown>[])];
+  if (isStaff && (table === 'courses' || table === 'modules' || table === 'lessons')) {
+    return [...(db[table] as unknown as Record<string, unknown>[])];
+  }
 
   switch (table) {
     case 'profiles':
@@ -516,7 +633,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
   private headOnly = false;
   private payload: unknown = null;
   private onConflictCols: string[] = [];
-  private filters: { type: 'eq' | 'in'; col: string; val: unknown }[] = [];
+  private filters: { type: 'eq' | 'in' | 'lt'; col: string; val: unknown }[] = [];
   private orders: { col: string; ascending: boolean }[] = [];
   private limitNum: number | null = null;
   private singleMode: 'none' | 'single' | 'maybeSingle' = 'none';
@@ -572,6 +689,11 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return this;
   }
 
+  lt(col: string, val: unknown) {
+    this.filters.push({ type: 'lt', col, val });
+    return this;
+  }
+
   order(col: string, opts?: { ascending?: boolean }) {
     this.orders.push({ col, ascending: opts?.ascending ?? true });
     return this;
@@ -603,6 +725,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return this.filters.every((f) => {
       if (f.type === 'eq') return row[f.col] === f.val;
       if (f.type === 'in') return Array.isArray(f.val) && f.val.includes(row[f.col]);
+      if (f.type === 'lt') return row[f.col] != null && String(row[f.col]) < String(f.val);
       return true;
     });
   }
@@ -665,7 +788,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     if (uuidErr) return { data: null, error: uuidErr };
 
     const db = readDb();
-    const { uid, isAdmin } = getActor(db);
+    const { uid, isSuperAdmin, isAdmin, isStaff } = getActor(db);
 
     if (this.op === 'select') {
       const rows = visibleRows(db, this.table).filter((r) => this.matchesFilters(r));
@@ -674,16 +797,16 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
 
     // Escrita: valida RLS e triggers
     if (this.op === 'insert') {
-      return this.execInsert(db, uid, isAdmin);
+      return this.execInsert(db, uid, isAdmin, isStaff);
     }
     if (this.op === 'update') {
-      return this.execUpdate(db, uid, isAdmin);
+      return this.execUpdate(db, uid, isSuperAdmin, isAdmin, isStaff);
     }
     if (this.op === 'upsert') {
-      return this.execUpsert(db, uid, isAdmin);
+      return this.execUpsert(db, uid, isAdmin, isStaff);
     }
     if (this.op === 'delete') {
-      return this.execDelete(db, isAdmin);
+      return this.execDelete(db, uid, isSuperAdmin, isAdmin, isStaff);
     }
     return { data: null, error: { message: 'Operação inválida.' } };
   }
@@ -723,12 +846,15 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return null;
   }
 
-  private execInsert(db: LocalDatabase, uid: string | null, isAdmin: boolean): QueryResult {
+  private execInsert(db: LocalDatabase, uid: string | null, isAdmin: boolean, isStaff: boolean): QueryResult {
     const items = (Array.isArray(this.payload) ? this.payload : [this.payload]) as Record<string, unknown>[];
     const created: Record<string, unknown>[] = [];
     const nowIso = new Date().toISOString();
+    const isContentTable = this.table === 'courses' || this.table === 'modules' || this.table === 'lessons';
 
-    if (this.table !== 'lesson_progress' && this.table !== 'enrollments' && !isAdmin) {
+    if (isContentTable) {
+      if (!isStaff) return { data: null, error: { message: 'Apenas editores ou administradores podem gerenciar conteúdo.' } };
+    } else if (this.table !== 'lesson_progress' && this.table !== 'enrollments' && !isAdmin) {
       return { data: null, error: { message: 'Apenas administradores podem realizar esta operação.' } };
     }
 
@@ -745,6 +871,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         };
         db.courses.push(row);
         created.push({ ...row });
+        recordLocalLog(db, uid, 'course.insert', 'courses', row.id, row.title, { instructor_name: row.instructor_name });
       } else if (this.table === 'modules') {
         const row: Module = {
           id: (raw.id as string) ?? uuid(),
@@ -868,10 +995,17 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return this.returnAfterWrite ? this.finalize(created) : { data: created, error: null };
   }
 
-  private execUpdate(db: LocalDatabase, uid: string | null, isAdmin: boolean): QueryResult {
+  private execUpdate(
+    db: LocalDatabase,
+    uid: string | null,
+    isSuperAdmin: boolean,
+    isAdmin: boolean,
+    isStaff: boolean,
+  ): QueryResult {
     const patch = this.payload as Record<string, unknown>;
     const list = db[this.table] as unknown as Record<string, unknown>[];
     const updated: Record<string, unknown>[] = [];
+    const isContentTable = this.table === 'courses' || this.table === 'modules' || this.table === 'lessons';
 
     for (let i = 0; i < list.length; i++) {
       const current = list[i];
@@ -895,6 +1029,13 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           if (patch.is_church_member !== undefined && patch.is_church_member !== current.is_church_member) {
             return { data: null, error: { message: 'Você não tem permissão para alterar o campo Membro da igreja.' } };
           }
+        } else if (!isSuperAdmin) {
+          if (current.role === 'super_admin' && (patch.role !== undefined && patch.role !== current.role)) {
+            return { data: null, error: { message: 'Apenas um Super Admin pode alterar a conta de outro Super Admin.' } };
+          }
+          if (patch.role === 'super_admin' && current.role !== 'super_admin') {
+            return { data: null, error: { message: 'Apenas um Super Admin pode promover usuários para Super Admin.' } };
+          }
         }
         const next: Record<string, unknown> = {
           ...current,
@@ -902,6 +1043,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           email: isAdmin ? (patch.email ?? current.email) : current.email,
         };
         list[i] = next;
+        if (patch.role !== undefined && patch.role !== current.role) {
+          recordLocalLog(db, uid, 'user.role_change', 'profiles', String(current.id), String(next.full_name || next.email || ''), {
+            from_role: current.role,
+            to_role: patch.role,
+          });
+        }
         if (isAdmin) {
           updated.push({ ...next });
         } else {
@@ -917,7 +1064,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         list[i] = nextProg as unknown as Record<string, unknown>;
         updated.push({ ...(nextProg as unknown as Record<string, unknown>) });
       } else {
-        if (!isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
+        if (isContentTable ? !isStaff : !isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
         const next = { ...current, ...patch };
         list[i] = next;
         updated.push({ ...next });
@@ -928,7 +1075,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return this.returnAfterWrite ? this.finalize(updated) : { data: updated, error: null };
   }
 
-  private execUpsert(db: LocalDatabase, uid: string | null, isAdmin: boolean): QueryResult {
+  private execUpsert(db: LocalDatabase, uid: string | null, isAdmin: boolean, isStaff: boolean): QueryResult {
     const items = (Array.isArray(this.payload) ? this.payload : [this.payload]) as Record<string, unknown>[];
     const list = db[this.table] as unknown as Record<string, unknown>[];
     const results: Record<string, unknown>[] = [];
@@ -956,7 +1103,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         const sub = new LocalQueryBuilder(this.table);
         sub.insert(raw);
         sub.select();
-        const res = sub.execInsert(db, uid, isAdmin);
+        const res = sub.execInsert(db, uid, isAdmin, isStaff);
         if (res.error) return res;
         const arr = (res.data as Record<string, unknown>[]) ?? [];
         results.push(...arr);
@@ -968,8 +1115,24 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return this.returnAfterWrite ? this.finalize(results) : { data: results, error: null };
   }
 
-  private execDelete(db: LocalDatabase, isAdmin: boolean): QueryResult {
-    if (!isAdmin) return { data: null, error: { message: 'Apenas administradores podem excluir registros.' } };
+  private execDelete(
+    db: LocalDatabase,
+    uid: string | null,
+    isSuperAdmin: boolean,
+    isAdmin: boolean,
+    isStaff: boolean,
+  ): QueryResult {
+    const isContentTable = this.table === 'courses' || this.table === 'modules' || this.table === 'lessons';
+    if (this.table === 'activity_logs') {
+      if (!isSuperAdmin) return { data: null, error: { message: 'Apenas Super Admins podem gerenciar logs.' } };
+      db.activity_logs = db.activity_logs.filter((l) => !this.matchesFilters(l as unknown as Record<string, unknown>));
+      writeDb(db);
+      return { data: null, error: null };
+    }
+    if (isContentTable ? !isStaff : !isAdmin) {
+      return { data: null, error: { message: 'Acesso negado para exclusão.' } };
+    }
+    void uid;
 
     if (this.table === 'courses') {
       const toDelete = new Set(db.courses.filter((c) => this.matchesFilters(c as unknown as Record<string, unknown>)).map((c) => c.id));
@@ -1330,11 +1493,35 @@ export const localSupabaseClient = {
       return { data: { ...row }, error: null };
     }
 
+    if (fn === 'log_activity') {
+      if (!uid) return { data: null, error: { message: 'Não autenticado.' } };
+      recordLocalLog(
+        db,
+        uid,
+        String(args.p_action ?? 'system.event'),
+        String(args.p_entity_type ?? 'system'),
+        args.p_entity_id != null ? String(args.p_entity_id) : null,
+        args.p_entity_label != null ? String(args.p_entity_label) : null,
+        (args.p_details as Record<string, unknown>) ?? {},
+      );
+      writeDb(db);
+      return { data: null, error: null };
+    }
+
     if (fn === 'delete_my_account') {
       if (!uid) return { data: null, error: { message: 'Não autenticado.' } };
       const myProfile = db.profiles.find((x) => x.id === uid);
-      const activeAdmins = db.profiles.filter((x) => x.role === 'admin' && x.is_active).length;
-      if (myProfile?.role === 'admin' && activeAdmins <= 1) {
+      const activeSupers = db.profiles.filter((x) => x.role === 'super_admin' && x.is_active).length;
+      if (myProfile?.role === 'super_admin' && activeSupers <= 1) {
+        return {
+          data: null,
+          error: {
+            message: 'Não é possível excluir o único Super Admin ativo da plataforma. Promova outro Super Admin antes.',
+          },
+        };
+      }
+      const activeAdmins = db.profiles.filter((x) => (x.role === 'admin' || x.role === 'super_admin') && x.is_active).length;
+      if ((myProfile?.role === 'admin' || myProfile?.role === 'super_admin') && activeAdmins <= 1) {
         return {
           data: null,
           error: {

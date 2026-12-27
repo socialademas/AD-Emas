@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BookOpen, LogOut, Menu, ShieldCheck, User, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { roleLabel } from '../lib/permissions';
 import Logo from './Logo';
 import Footer from './Footer';
 import { initials } from '../lib/format';
 
 export default function Layout() {
-  const { profile, isAdmin, signOut } = useAuth();
+  const { profile, role, isStaff, signOut } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
 
@@ -24,12 +25,12 @@ export default function Layout() {
   return (
     <div className="flex min-h-dvh flex-col circuit-bg">
       <div className="sticky top-0 z-40">
-        {isAdmin && (
+        {isStaff && (
           <div className="border-b border-amber-500/20 bg-navy-950/95 backdrop-blur-md">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 bg-amber-500/10 px-4 py-1.5 text-xs text-amber-200">
               <span className="flex min-w-0 items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                <strong>Modo Admin ativo</strong>
+                <strong>Modo {roleLabel(role)} ativo</strong>
                 <span className="hidden truncate text-amber-200/75 sm:inline">
                   — você vê conteúdos ocultos, bloqueados e agendados.
                 </span>
@@ -54,9 +55,9 @@ export default function Layout() {
               <NavLink to="/app/perfil" className={linkClass}>
                 <User className="h-4 w-4" /> Perfil
               </NavLink>
-              {isAdmin && (
+              {isStaff && (
                 <NavLink to="/admin" className={linkClass}>
-                  <ShieldCheck className="h-4 w-4" /> Admin
+                  <ShieldCheck className="h-4 w-4" /> Painel
                 </NavLink>
               )}
               <div className="mx-2 h-6 w-px bg-white/10" />
@@ -95,9 +96,9 @@ export default function Layout() {
               <NavLink to="/app/perfil" className={linkClass}>
                 <User className="h-4 w-4" /> Perfil
               </NavLink>
-              {isAdmin && (
+              {isStaff && (
                 <NavLink to="/admin" className={linkClass}>
-                  <ShieldCheck className="h-4 w-4" /> Admin
+                  <ShieldCheck className="h-4 w-4" /> Painel
                 </NavLink>
               )}
               <button
