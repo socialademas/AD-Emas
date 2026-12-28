@@ -134,17 +134,21 @@ Deno.serve(async (req: Request) => {
 
   let sent = 0;
   const staleIds: string[] = [];
+  const errors: string[] = [];
 
   for (const s of subs as { id: string; endpoint: string; p256dh: string; auth: string }[]) {
     try {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         payload,
+        { TTL: 3600, urgency: 'high' },
       );
       sent++;
     } catch (err) {
-      const statusCode = (err as { statusCode?: number })?.statusCode;
-      if (statusCode === 404 || statusCode === 410) {
+      const e = err as { statusCode?: number; body?: string; message?: string };
+      console.error('[send-chat-push] Erro ao enviar push:', e.statusCode, e.body || e.message);
+      errors.push(`${e.statusCode ?? 'ERR'}: ${e.body || e.message || 'falha desconhecida'}`);
+      if (e.statusCode === 404 || e.statusCode === 410) {
         staleIds.push(s.id);
       }
     }
@@ -154,5 +158,10 @@ Deno.serve(async (req: Request) => {
     await adminDb.from('push_subscriptions').delete().in('id', staleIds);
   }
 
-  return json(200, { ok: true, sent });
+  return json(200, {
+    ok: sent > 0 || errors.length === 0,
+    sent,
+    subscriptions: subs.length,
+    errors: errors.length > 0 ? errors : undefined,
+  });
 });

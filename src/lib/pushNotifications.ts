@@ -178,11 +178,21 @@ export async function showLocalPushNotification(opts: {
 /** Dispara a Edge Function send-chat-push em segundo plano (best-effort, não quebra o envio da mensagem). */
 export function triggerRemoteChatPush(messageId: string): void {
   if (isLocalMode) return;
-  void supabase.functions
-    .invoke('send-chat-push', {
-      body: { message_id: messageId },
-    })
-    .catch(() => {
-      // Silencioso caso a Edge Function/VAPID ainda não esteja configurada
-    });
+  void (async () => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      const { data, error } = await supabase.functions.invoke('send-chat-push', {
+        body: { message_id: messageId },
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (error) {
+        console.warn('[Web Push] Erro ao chamar send-chat-push:', error.message);
+      } else if (data && typeof data === 'object' && 'ok' in data && !(data as { ok?: boolean }).ok) {
+        console.warn('[Web Push] send-chat-push não enviou:', data);
+      }
+    } catch (err) {
+      console.warn('[Web Push] Falha ao invocar send-chat-push:', err);
+    }
+  })();
 }

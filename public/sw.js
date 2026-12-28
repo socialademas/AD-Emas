@@ -8,10 +8,11 @@
  * - Assets estáticos da interface (.js, .css, imagens, ícones, fontes): Stale-while-revalidate.
  * ===================================================================== */
 
-const CACHE_NAME = 'ad-emas-pwa-v1';
+const CACHE_NAME = 'ad-emas-pwa-v2';
 const STATIC_ASSET_RE = /\.(?:js|css|png|jpg|jpeg|svg|webp|ico|woff2?|webmanifest)$/i;
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       cache.addAll(['./', './manifest.webmanifest', './icons/icon-192.png']).catch(() => {
