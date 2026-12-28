@@ -140,7 +140,20 @@ export interface CourseMessage {
   sender_id: string;
   sender_role: ChatSenderRole;
   message: string;
+  read_by_student_at?: string | null;
+  read_by_admin_at?: string | null;
   created_at: string;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export type LessonStatus = 'completed' | 'available' | 'locked';

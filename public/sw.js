@@ -86,3 +86,60 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+/* =====================================================================
+ * Web Push & Notificações (Chat de Dúvidas AD Emas - PB)
+ * ===================================================================== */
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'AD Emas Cursos',
+    body: 'Você recebeu uma nova mensagem no chat de dúvidas.',
+    url: './app',
+    tag: 'ad-emas-chat',
+  };
+
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    }
+  } catch {
+    if (event.data) {
+      payload.body = event.data.text();
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: payload.tag || 'ad-emas-chat',
+      renotify: true,
+      data: { url: payload.url || './app' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || './app';
+  const absoluteTarget = new URL(targetUrl, self.registration.scope).href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ('focus' in client) {
+          client.focus();
+          if ('navigate' in client && client.url !== absoluteTarget) {
+            client.navigate(absoluteTarget).catch(() => {});
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(absoluteTarget);
+      }
+    }),
+  );
+});

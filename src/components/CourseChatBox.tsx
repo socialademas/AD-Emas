@@ -9,8 +9,11 @@ import {
   Send,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useChatNotifications } from '../contexts/ChatNotificationsContext';
+import { triggerRemoteChatPush } from '../lib/pushNotifications';
 import { COURSE_MESSAGE_MAX_LENGTH, type CourseMessage, type LessonOutline } from '../types/database';
 import { formatDateTime } from '../lib/format';
+import NotificationBellToggle from './NotificationBellToggle';
 import { Spinner, useToast } from './ui';
 
 interface CourseChatBoxProps {
@@ -32,6 +35,7 @@ export default function CourseChatBox({
   lessons = [],
 }: CourseChatBoxProps) {
   const toast = useToast();
+  const { markThreadAsRead } = useChatNotifications();
   const [messages, setMessages] = useState<CourseMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -55,7 +59,13 @@ export default function CourseChatBox({
           .eq('course_id', courseId)
           .order('created_at', { ascending: true });
         if (err) throw err;
-        setMessages((data ?? []) as CourseMessage[]);
+        const rows = (data ?? []) as CourseMessage[];
+        setMessages(rows);
+
+        // Marca automaticamente respostas não lidas do instrutor ao visualizar a conversa
+        if (rows.some((m) => m.sender_role === 'instructor' && !m.read_by_student_at)) {
+          void markThreadAsRead(studentId, courseId);
+        }
       } catch (e) {
         setError((e as Error).message || 'Não foi possível carregar suas dúvidas.');
       } finally {
@@ -63,17 +73,22 @@ export default function CourseChatBox({
         setRefreshing(false);
       }
     },
-    [studentId, courseId],
+    [studentId, courseId, markThreadAsRead],
   );
 
   useEffect(() => {
     void loadMessages(false);
+    const onUpdated = () => void loadMessages(true);
+    window.addEventListener('course-messages-updated', onUpdated);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadMessages(true);
       }
     }, 25_000);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.removeEventListener('course-messages-updated', onUpdated);
+      window.clearInterval(interval);
+    };
   }, [loadMessages]);
 
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
@@ -111,10 +126,13 @@ export default function CourseChatBox({
     }
 
     if (data) {
-      setMessages((prev) => [...prev, data as CourseMessage]);
+      const inserted = data as CourseMessage;
+      setMessages((prev) => [...prev, inserted]);
+      triggerRemoteChatPush(inserted.id);
     } else {
       await loadMessages(true);
     }
+    window.dispatchEvent(new Event('course-messages-updated'));
     setDraft('');
     toast('success', 'Pergunta enviada ao instrutor!');
     window.setTimeout(() => {
@@ -125,7 +143,7 @@ export default function CourseChatBox({
   const instructorLabel = instructorName?.trim() || 'Instrutor / Coordenação';
 
   return (
-    <section className="card mt-4 p-5" aria-labelledby="course-chat-heading">
+    <section id="duvidas" className="card mt-4 scroll-mt-24 p-5" aria-labelledby="course-chat-heading">
       {/* Cabeçalho */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -141,7 +159,8 @@ export default function CourseChatBox({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <NotificationBellToggle />
           {threadStatus === 'waiting' && (
             <span className="badge bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35">
               <Clock className="h-3 w-3" /> Aguardando resposta

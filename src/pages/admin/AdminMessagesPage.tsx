@@ -12,7 +12,10 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
+import { useChatNotifications } from '../../contexts/ChatNotificationsContext';
+import { triggerRemoteChatPush } from '../../lib/pushNotifications';
 import { logActivity } from '../../lib/activityLog';
+import NotificationBellToggle from '../../components/NotificationBellToggle';
 import {
   COURSE_MESSAGE_MAX_LENGTH,
   type Course,
@@ -39,6 +42,7 @@ interface ThreadSummary {
 
 export default function AdminMessagesPage() {
   const { user: currentUser } = useAuth();
+  const { adminUnreadByThread, markThreadAsRead } = useChatNotifications();
   const toast = useToast();
 
   const [messages, setMessages] = useState<CourseMessage[]>([]);
@@ -89,6 +93,9 @@ export default function AdminMessagesPage() {
 
   useEffect(() => {
     void load(false);
+    const onUpdated = () => void load(true);
+    window.addEventListener('course-messages-updated', onUpdated);
+    return () => window.removeEventListener('course-messages-updated', onUpdated);
   }, [load]);
 
   const profileMap = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
@@ -171,6 +178,17 @@ export default function AdminMessagesPage() {
     [allThreads, selectedKey],
   );
 
+  // Marca automaticamente como lida ao abrir/visualizar uma conversa com mensagens não lidas
+  useEffect(() => {
+    if (!activeThread) return;
+    const hasUnread =
+      (adminUnreadByThread.get(activeThread.key) ?? 0) > 0 ||
+      activeThread.messages.some((m) => m.sender_role === 'student' && !m.read_by_admin_at);
+    if (hasUnread) {
+      void markThreadAsRead(activeThread.studentId, activeThread.courseId);
+    }
+  }, [activeThread, adminUnreadByThread, markThreadAsRead]);
+
   const handleSelectThread = (key: string) => {
     setSelectedKey(key);
     setMobileShowThread(true);
@@ -204,7 +222,9 @@ export default function AdminMessagesPage() {
     }
 
     if (data) {
-      setMessages((prev) => [...prev, data as CourseMessage]);
+      const inserted = data as CourseMessage;
+      setMessages((prev) => [...prev, inserted]);
+      triggerRemoteChatPush(inserted.id);
     } else {
       await load(true);
     }
@@ -245,14 +265,17 @@ export default function AdminMessagesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => void load(true)}
-          disabled={refreshing}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Atualizar
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <NotificationBellToggle />
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void load(true)}
+            disabled={refreshing}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Atualizar
+          </button>
+        </div>
       </div>
 
       {error && <Alert>{error}</Alert>}
@@ -334,6 +357,7 @@ export default function AdminMessagesPage() {
             {filteredThreads.map((t) => {
               const isSelected = t.key === activeThread?.key;
               const isWaiting = t.status === 'waiting';
+              const unreadInThread = adminUnreadByThread.get(t.key) ?? 0;
               const lastLessonTitle = t.lastMessage.lesson_id ? lessonMap.get(t.lastMessage.lesson_id) : null;
 
               return (
@@ -350,8 +374,14 @@ export default function AdminMessagesPage() {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="truncate font-semibold text-white">
-                      {t.student?.full_name || 'Aluno'}
+                    <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-white">
+                      {unreadInThread > 0 && (
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]"
+                          title="Nova mensagem não lida"
+                        />
+                      )}
+                      <span className="truncate">{t.student?.full_name || 'Aluno'}</span>
                     </span>
                     {isWaiting ? (
                       <span className="badge shrink-0 bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40">

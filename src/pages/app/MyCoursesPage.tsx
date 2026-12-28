@@ -7,12 +7,14 @@ import {
   Clock,
   GraduationCap,
   Hourglass,
+  MessageSquare,
   RotateCcw,
   Send,
   XCircle,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
+import { useChatNotifications } from '../../contexts/ChatNotificationsContext';
 import type { Course, Enrollment, LessonOutline } from '../../types/database';
 import { fetchUserProgress } from '../../hooks/useCourseData';
 import ProgressBar from '../../components/ProgressBar';
@@ -30,6 +32,7 @@ interface CourseCard extends Course {
 
 export default function MyCoursesPage() {
   const { user, profile, isAdmin } = useAuth();
+  const { studentUnreadByCourse } = useChatNotifications();
   const toast = useToast();
   const [courses, setCourses] = useState<CourseCard[]>([]);
   const [loading, setLoading] = useState(true);
@@ -199,6 +202,12 @@ export default function MyCoursesPage() {
                         {!isAdmin && (
                           <span className="badge bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 backdrop-blur">
                             Matriculado
+                          </span>
+                        )}
+                        {(studentUnreadByCourse.get(c.id) ?? 0) > 0 && (
+                          <span className="badge bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50 backdrop-blur">
+                            <MessageSquare className="h-3 w-3" /> {studentUnreadByCourse.get(c.id)} nova
+                            {(studentUnreadByCourse.get(c.id) ?? 0) > 1 ? 's respostas' : ' resposta'}
                           </span>
                         )}
                         {isAdmin && c.enrollment?.status !== 'approved' && (

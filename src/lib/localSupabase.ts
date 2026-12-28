@@ -1031,6 +1031,8 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           sender_id: uid,
           sender_role: senderRole,
           message: msgText,
+          read_by_student_at: senderRole === 'student' ? nowIso : null,
+          read_by_admin_at: senderRole === 'instructor' ? nowIso : null,
           created_at: nowIso,
         };
         db.course_messages.push(row);
@@ -1423,6 +1425,26 @@ export const localSupabaseClient = {
   async rpc(fn: string, args: Record<string, unknown> = {}) {
     const db = readDb();
     const { uid, isAdmin } = getActor(db);
+
+    if (fn === 'mark_course_messages_read') {
+      const targetStudentId = String(args.p_student_id ?? '');
+      const targetCourseId = String(args.p_course_id ?? '');
+      const nowIso = new Date().toISOString();
+      let updated = 0;
+      for (const msg of db.course_messages) {
+        if (msg.student_id !== targetStudentId || msg.course_id !== targetCourseId) continue;
+        if (uid && uid === targetStudentId && msg.sender_role === 'instructor' && !msg.read_by_student_at) {
+          msg.read_by_student_at = nowIso;
+          updated++;
+        }
+        if (isAdmin && msg.sender_role === 'student' && !msg.read_by_admin_at) {
+          msg.read_by_admin_at = nowIso;
+          updated++;
+        }
+      }
+      if (updated > 0) writeDb(db);
+      return { data: updated, error: null };
+    }
 
     if (fn === 'get_course_lessons') {
       const courseId = String(args.p_course_id ?? '');

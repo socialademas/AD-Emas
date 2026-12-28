@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Activity, ArrowLeftRight, BookOpen, ClipboardCheck, LayoutDashboard, LogOut, Menu, MessageSquare, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useChatNotifications } from '../contexts/ChatNotificationsContext';
 import { supabase } from '../lib/supabase';
 import {
   canManageEnrollmentRequests,
@@ -19,7 +20,7 @@ export default function AdminLayout() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
-  const [unansweredCount, setUnansweredCount] = useState(0);
+  const { adminUnreadThreadsCount } = useChatNotifications();
 
   const allowRequests = canManageEnrollmentRequests(role);
   const allowMessages = canManageMessages(role);
@@ -34,7 +35,7 @@ export default function AdminLayout() {
         ? [{ to: '/admin/solicitacoes', label: 'Solicitações', icon: ClipboardCheck, end: false, badgeCount: pendingCount, badgeLabel: 'solicitação(ões) pendente(s)' }]
         : []),
       ...(allowMessages
-        ? [{ to: '/admin/duvidas', label: 'Dúvidas', icon: MessageSquare, end: false, badgeCount: unansweredCount, badgeLabel: 'dúvida(s) aguardando resposta' }]
+        ? [{ to: '/admin/duvidas', label: 'Dúvidas', icon: MessageSquare, end: false, badgeCount: adminUnreadThreadsCount, badgeLabel: 'conversa(s) com dúvidas não lidas' }]
         : []),
       ...(allowStudents
         ? [{ to: '/admin/alunos', label: 'Alunos', icon: Users, end: false, badgeCount: 0, badgeLabel: '' }]
@@ -43,7 +44,7 @@ export default function AdminLayout() {
         ? [{ to: '/admin/logs', label: 'Logs', icon: Activity, end: false, badgeCount: 0, badgeLabel: '' }]
         : []),
     ],
-    [allowRequests, allowMessages, allowStudents, allowLogs, pendingCount, unansweredCount],
+    [allowRequests, allowMessages, allowStudents, allowLogs, pendingCount, adminUnreadThreadsCount],
   );
 
   const loadPendingCount = useCallback(async () => {
@@ -58,42 +59,17 @@ export default function AdminLayout() {
     if (!error && typeof count === 'number') setPendingCount(count);
   }, [allowRequests]);
 
-  const loadUnansweredCount = useCallback(async () => {
-    if (!allowMessages) {
-      setUnansweredCount(0);
-      return;
-    }
-    const { data, error } = await supabase
-      .from('course_messages')
-      .select('student_id, course_id, sender_role, created_at')
-      .order('created_at', { ascending: true });
-    if (error || !data) return;
-    const latestByThread = new Map<string, string>();
-    for (const row of data as { student_id: string; course_id: string; sender_role: string }[]) {
-      latestByThread.set(`${row.student_id}:${row.course_id}`, row.sender_role);
-    }
-    let waiting = 0;
-    for (const senderRole of latestByThread.values()) {
-      if (senderRole === 'student') waiting++;
-    }
-    setUnansweredCount(waiting);
-  }, [allowMessages]);
-
   useEffect(() => {
     void loadPendingCount();
-    void loadUnansweredCount();
-  }, [loadPendingCount, loadUnansweredCount, location.pathname]);
+  }, [loadPendingCount, location.pathname]);
 
   useEffect(() => {
     const onUpdated = () => void loadPendingCount();
-    const onMsgUpdated = () => void loadUnansweredCount();
     window.addEventListener('enrollment-requests-updated', onUpdated);
-    window.addEventListener('course-messages-updated', onMsgUpdated);
     return () => {
       window.removeEventListener('enrollment-requests-updated', onUpdated);
-      window.removeEventListener('course-messages-updated', onMsgUpdated);
     };
-  }, [loadPendingCount, loadUnansweredCount]);
+  }, [loadPendingCount]);
 
   useEffect(() => {
     if (!open) return;

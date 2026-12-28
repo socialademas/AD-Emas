@@ -6,6 +6,7 @@ import AdminLayout from './components/AdminLayout';
 import { isLocalMode } from './lib/supabase';
 import LocalModeBar from './components/LocalModeBar';
 import InstallAppPrompt from './components/InstallAppPrompt';
+import { ChatNotificationsProvider } from './contexts/ChatNotificationsContext';
 import { FullPageSpinner } from './components/ui';
 import HomePage from './pages/HomePage';
 
@@ -38,7 +39,7 @@ function ScrollToTop() {
 
 export default function App() {
   return (
-    <>
+    <ChatNotificationsProvider>
       <ScrollToTop />
       {isLocalMode && <LocalModeBar />}
       <InstallAppPrompt />
@@ -86,6 +87,6 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
-    </>
+    </ChatNotificationsProvider>
   );
 }

@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BookOpen, LogOut, Menu, ShieldCheck, User, X } from 'lucide-react';
+import { BookOpen, LogOut, Menu, MessageSquare, ShieldCheck, User, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useChatNotifications } from '../contexts/ChatNotificationsContext';
 import { roleLabel } from '../lib/permissions';
 import Logo from './Logo';
 import Footer from './Footer';
+import NotificationBellToggle from './NotificationBellToggle';
 import { initials } from '../lib/format';
 
 export default function Layout() {
   const { profile, role, isStaff, signOut } = useAuth();
+  const { studentUnreadTotal, firstUnreadCourseId } = useChatNotifications();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
 
@@ -50,7 +53,25 @@ export default function Layout() {
             <nav className="hidden items-center gap-1 md:flex" aria-label="Menu principal do aluno">
               <NavLink to="/app" end className={linkClass}>
                 <BookOpen className="h-4 w-4" /> Meus Cursos
+                {studentUnreadTotal > 0 && (
+                  <span
+                    className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-amber-200 ring-1 ring-amber-400/40"
+                    aria-label={`${studentUnreadTotal} resposta(s) não lida(s)`}
+                  >
+                    {studentUnreadTotal}
+                  </span>
+                )}
               </NavLink>
+              {studentUnreadTotal > 0 && firstUnreadCourseId && (
+                <Link
+                  to={`/app/curso/${firstUnreadCourseId}#duvidas`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
+                  title="Ver novas respostas do instrutor"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>{studentUnreadTotal} resposta{studentUnreadTotal > 1 ? 's' : ''}</span>
+                </Link>
+              )}
               <NavLink to="/app/perfil" className={linkClass}>
                 <User className="h-4 w-4" /> Perfil
               </NavLink>
@@ -60,6 +81,7 @@ export default function Layout() {
                 </NavLink>
               )}
               <div className="mx-2 h-6 w-px bg-white/10" />
+              <NotificationBellToggle compact />
               <div className="flex items-center gap-2 pl-1">
                 <div className="grid h-8 w-8 place-items-center rounded-full bg-sky-500/20 text-xs font-bold text-sky-200">
                   {initials(profile?.full_name)}
@@ -71,15 +93,26 @@ export default function Layout() {
               </button>
             </nav>
 
-            <button
-              type="button"
-              className="btn-ghost btn-sm md:hidden"
-              onClick={() => setOpen((o) => !o)}
-              aria-label={open ? 'Fechar menu' : 'Abrir menu'}
-              aria-expanded={open}
-            >
-              {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+            <div className="flex items-center gap-2 md:hidden">
+              {studentUnreadTotal > 0 && firstUnreadCourseId && (
+                <Link
+                  to={`/app/curso/${firstUnreadCourseId}#duvidas`}
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-200"
+                  aria-label={`${studentUnreadTotal} nova(s) resposta(s) do instrutor`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" /> {studentUnreadTotal}
+                </Link>
+              )}
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setOpen((o) => !o)}
+                aria-label={open ? 'Fechar menu' : 'Abrir menu'}
+                aria-expanded={open}
+              >
+                {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+            </div>
           </div>
 
           {open && (
@@ -91,7 +124,15 @@ export default function Layout() {
               <div className="mb-2 truncate px-3 text-xs text-slate-400">Olá, {profile?.full_name}</div>
               <NavLink to="/app" end className={linkClass}>
                 <BookOpen className="h-4 w-4" /> Meus Cursos
+                {studentUnreadTotal > 0 && (
+                  <span className="ml-auto rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold text-amber-200 ring-1 ring-amber-400/40">
+                    {studentUnreadTotal}
+                  </span>
+                )}
               </NavLink>
+              <div className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                <NotificationBellToggle />
+              </div>
               <NavLink to="/app/perfil" className={linkClass}>
                 <User className="h-4 w-4" /> Perfil
               </NavLink>
