@@ -4,11 +4,13 @@ import type {
   ComputerKnowledgeLevel,
   Course,
   CourseExam,
+  CourseMessage,
   EducationLevel,
   Enrollment,
   ExamAttempt,
   ExamQuestion,
   Lesson,
+  LessonNote,
   LessonOutline,
   LessonProgress,
   Module,
@@ -37,6 +39,8 @@ interface LocalDatabase {
   lessons: Lesson[];
   enrollments: Enrollment[];
   lesson_progress: LessonProgress[];
+  lesson_notes: LessonNote[];
+  course_messages: CourseMessage[];
   course_exams: CourseExam[];
   exam_questions: ExamQuestion[];
   exam_attempts: ExamAttempt[];
@@ -353,6 +357,8 @@ function createInitialSeed(): LocalDatabase {
       },
     ],
     lesson_progress: [],
+    lesson_notes: [],
+    course_messages: [],
     course_exams: [
       {
         id: '55555555-5555-4555-8555-555555555501',
@@ -415,6 +421,8 @@ function readDb(): LocalDatabase {
       parsed.exam_questions = parsed.exam_questions ?? [];
       parsed.exam_attempts = parsed.exam_attempts ?? [];
       parsed.activity_logs = parsed.activity_logs ?? [];
+      parsed.lesson_notes = parsed.lesson_notes ?? [];
+      parsed.course_messages = parsed.course_messages ?? [];
       return parsed;
     }
   } catch {
@@ -559,6 +567,14 @@ function visibleRows(db: LocalDatabase, table: TableName): Record<string, unknow
   const { uid, isSuperAdmin, isAdmin, isStaff } = getActor(db);
   if (table === 'activity_logs') {
     return isSuperAdmin ? db.activity_logs.map((l) => ({ ...l })) : [];
+  }
+  if (table === 'lesson_notes') {
+    return uid ? db.lesson_notes.filter((n) => n.user_id === uid).map((n) => ({ ...n })) : [];
+  }
+  if (table === 'course_messages') {
+    if (!uid) return [];
+    if (isAdmin) return db.course_messages.map((m) => ({ ...m }));
+    return db.course_messages.filter((m) => m.student_id === uid).map((m) => ({ ...m }));
   }
   if (isAdmin) return [...(db[table] as unknown as Record<string, unknown>[])];
   if (isStaff && (table === 'courses' || table === 'modules' || table === 'lessons')) {
@@ -859,7 +875,13 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
 
     if (isContentTable) {
       if (!isStaff) return { data: null, error: { message: 'Apenas editores ou administradores podem gerenciar conteúdo.' } };
-    } else if (this.table !== 'lesson_progress' && this.table !== 'enrollments' && !isAdmin) {
+    } else if (
+      this.table !== 'lesson_progress' &&
+      this.table !== 'lesson_notes' &&
+      this.table !== 'course_messages' &&
+      this.table !== 'enrollments' &&
+      !isAdmin
+    ) {
       return { data: null, error: { message: 'Apenas administradores podem realizar esta operação.' } };
     }
 
@@ -966,6 +988,52 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         const err = this.validateProgressWrite(db, uid, isAdmin, row);
         if (err) return { data: null, error: err };
         db.lesson_progress.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'lesson_notes') {
+        const targetUid = String(raw.user_id);
+        if (!uid || targetUid !== uid) {
+          return { data: null, error: { message: 'Você só pode salvar anotações na sua própria conta.' } };
+        }
+        const row: LessonNote = {
+          id: uuid(),
+          user_id: targetUid,
+          lesson_id: String(raw.lesson_id),
+          content: String(raw.content ?? '').slice(0, 10000),
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        db.lesson_notes.push(row);
+        created.push({ ...row });
+      } else if (this.table === 'course_messages') {
+        const senderRole = raw.sender_role === 'instructor' ? 'instructor' : 'student';
+        const targetStudentId = String(raw.student_id);
+        const targetCourseId = String(raw.course_id);
+        const msgText = String(raw.message ?? '').trim();
+        if (!uid) return { data: null, error: { message: 'Autenticação necessária.' } };
+        if (!msgText || msgText.length > 2000) {
+          return { data: null, error: { message: 'A mensagem deve ter entre 1 e 2000 caracteres.' } };
+        }
+        if (senderRole === 'instructor') {
+          if (!isAdmin) return { data: null, error: { message: 'Apenas administradores podem responder como instrutor.' } };
+        } else {
+          if (targetStudentId !== uid || String(raw.sender_id) !== uid) {
+            return { data: null, error: { message: 'Você só pode enviar mensagens na sua própria conversa.' } };
+          }
+          if (!isAdmin && !isEnrolledIn(db, uid, targetCourseId)) {
+            return { data: null, error: { message: 'Você precisa estar matriculado neste curso para enviar dúvidas.' } };
+          }
+        }
+        const row: CourseMessage = {
+          id: uuid(),
+          student_id: targetStudentId,
+          course_id: targetCourseId,
+          lesson_id: (raw.lesson_id as string | null) ?? null,
+          sender_id: uid,
+          sender_role: senderRole,
+          message: msgText,
+          created_at: nowIso,
+        };
+        db.course_messages.push(row);
         created.push({ ...row });
       } else if (this.table === 'course_exams') {
         const exists = db.course_exams.some((e) => e.course_id === raw.course_id);
@@ -1102,6 +1170,18 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           if (err) return { data: null, error: err };
           list[existingIdx] = nextProg as unknown as Record<string, unknown>;
           results.push({ ...(list[existingIdx] as Record<string, unknown>) });
+        } else if (this.table === 'lesson_notes') {
+          const oldNote = list[existingIdx] as unknown as LessonNote;
+          if (!uid || oldNote.user_id !== uid) {
+            return { data: null, error: { message: 'Acesso negado às anotações de outro usuário.' } };
+          }
+          const nextNote: LessonNote = {
+            ...oldNote,
+            content: String(raw.content ?? '').slice(0, 10000),
+            updated_at: new Date().toISOString(),
+          };
+          list[existingIdx] = nextNote as unknown as Record<string, unknown>;
+          results.push({ ...(list[existingIdx] as Record<string, unknown>) });
         } else {
           if (!isAdmin) return { data: null, error: { message: 'Acesso negado.' } };
           list[existingIdx] = { ...list[existingIdx], ...raw };
@@ -1137,6 +1217,14 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       writeDb(db);
       return { data: null, error: null };
     }
+    if (this.table === 'lesson_notes') {
+      if (!uid) return { data: null, error: { message: 'Autenticação necessária.' } };
+      db.lesson_notes = db.lesson_notes.filter(
+        (n) => !(n.user_id === uid && this.matchesFilters(n as unknown as Record<string, unknown>)),
+      );
+      writeDb(db);
+      return { data: null, error: null };
+    }
     if (isContentTable ? !isStaff : !isAdmin) {
       return { data: null, error: { message: 'Acesso negado para exclusão.' } };
     }
@@ -1151,6 +1239,8 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       db.lessons = db.lessons.filter((l) => !lesIds.has(l.id));
       db.enrollments = db.enrollments.filter((e) => !toDelete.has(e.course_id));
       db.lesson_progress = db.lesson_progress.filter((p) => !lesIds.has(p.lesson_id));
+      db.lesson_notes = db.lesson_notes.filter((n) => !lesIds.has(n.lesson_id));
+      db.course_messages = db.course_messages.filter((m) => !toDelete.has(m.course_id));
     } else if (this.table === 'modules') {
       const modIds = new Set(db.modules.filter((m) => this.matchesFilters(m as unknown as Record<string, unknown>)).map((m) => m.id));
       const lesIds = new Set(db.lessons.filter((l) => modIds.has(l.module_id)).map((l) => l.id));
@@ -1161,6 +1251,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       const lesIds = new Set(db.lessons.filter((l) => this.matchesFilters(l as unknown as Record<string, unknown>)).map((l) => l.id));
       db.lessons = db.lessons.filter((l) => !lesIds.has(l.id));
       db.lesson_progress = db.lesson_progress.filter((p) => !lesIds.has(p.lesson_id));
+      db.lesson_notes = db.lesson_notes.filter((n) => !lesIds.has(n.lesson_id));
     } else if (this.table === 'enrollments') {
       db.enrollments = db.enrollments.filter((e) => !this.matchesFilters(e as unknown as Record<string, unknown>));
     } else if (this.table === 'lesson_progress') {

@@ -69,6 +69,10 @@ export function canManageStudents(role: Role | string | null | undefined): boole
   return isAdminRole(role);
 }
 
+export function canManageMessages(role: Role | string | null | undefined): boolean {
+  return isAdminRole(role);
+}
+
 export function canViewLogs(role: Role | string | null | undefined): boolean {
   return isSuperAdminRole(role);
 }

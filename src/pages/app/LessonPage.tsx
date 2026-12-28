@@ -9,6 +9,8 @@ import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import LessonList from '../../components/LessonList';
+import LessonNotes from '../../components/LessonNotes';
+import CourseChatBox from '../../components/CourseChatBox';
 import { HiddenBadge, LessonTypeBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { hasClip, lessonStatus, lockReason, requiredSeconds, usefulDuration } from '../../lib/progress';
@@ -421,6 +423,19 @@ export default function LessonPage() {
                 <a href={lesson.material_url} target="_blank" rel="noreferrer" className="btn-secondary mt-4">
                   <FileDown className="h-4 w-4" /> Material complementar
                 </a>
+              )}
+
+              {user && <LessonNotes lessonId={lesson.id} userId={user.id} />}
+
+              {user && (
+                <CourseChatBox
+                  courseId={course.id}
+                  studentId={user.id}
+                  instructorName={course.instructor_name}
+                  currentLessonId={lesson.id}
+                  currentLessonTitle={lesson.title}
+                  lessons={flatLessons}
+                />
               )}
 
               <div className="mt-6 flex flex-wrap justify-between gap-3">

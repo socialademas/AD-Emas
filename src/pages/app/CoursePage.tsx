@@ -21,6 +21,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import type { CourseExam, Enrollment, ExamAttempt } from '../../types/database';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
+import CourseChatBox from '../../components/CourseChatBox';
 import { HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { lessonStatus } from '../../lib/progress';
@@ -380,6 +381,17 @@ export default function CoursePage() {
               </div>
             );
           })()}
+        </section>
+      )}
+
+      {user && (
+        <section className="mt-8">
+          <CourseChatBox
+            courseId={course.id}
+            studentId={user.id}
+            instructorName={course.instructor_name}
+            lessons={modules.flatMap((m) => m.lessons)}
+          />
         </section>
       )}
     </div>

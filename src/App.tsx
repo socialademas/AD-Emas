@@ -23,6 +23,7 @@ const AdminCoursesPage = lazy(() => import('./pages/admin/AdminCoursesPage'));
 const AdminCourseDetailPage = lazy(() => import('./pages/admin/AdminCourseDetailPage'));
 const AdminStudentsPage = lazy(() => import('./pages/admin/AdminStudentsPage'));
 const AdminEnrollmentRequestsPage = lazy(() => import('./pages/admin/AdminEnrollmentRequestsPage'));
+const AdminMessagesPage = lazy(() => import('./pages/admin/AdminMessagesPage'));
 const AdminLogsPage = lazy(() => import('./pages/admin/AdminLogsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
@@ -69,6 +70,7 @@ export default function App() {
 
               <Route element={<ProtectedRoute allowedRoles={['admin', 'super_admin']} />}>
                 <Route path="solicitacoes" element={<AdminEnrollmentRequestsPage />} />
+                <Route path="duvidas" element={<AdminMessagesPage />} />
                 <Route path="alunos" element={<AdminStudentsPage />} />
               </Route>
 

@@ -26,6 +26,7 @@ const ACTION_LABELS: Record<string, { label: string; tone: string }> = {
   'lesson.update': { label: 'Aula editada', tone: 'bg-sky-500/15 text-sky-300 ring-sky-500/30' },
   'lesson.delete': { label: 'Aula excluída', tone: 'bg-red-500/15 text-red-300 ring-red-500/30' },
   'attendance.update': { label: 'Presença atualizada', tone: 'bg-amber-500/15 text-amber-200 ring-amber-400/35' },
+  'message.reply': { label: 'Dúvida respondida', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30' },
   'enrollment.request': { label: 'Inscrição solicitada', tone: 'bg-amber-500/15 text-amber-200 ring-amber-400/35' },
   'enrollment.resubmit': { label: 'Solicitação reenviada', tone: 'bg-amber-500/15 text-amber-200 ring-amber-400/35' },
   'enrollment.approve': { label: 'Inscrição aprovada', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30' },

@@ -118,6 +118,31 @@ export interface LessonProgress {
   updated_at?: string;
 }
 
+export const LESSON_NOTE_MAX_LENGTH = 10_000;
+
+export interface LessonNote {
+  id: string;
+  user_id: string;
+  lesson_id: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ChatSenderRole = 'student' | 'instructor';
+export const COURSE_MESSAGE_MAX_LENGTH = 2000;
+
+export interface CourseMessage {
+  id: string;
+  student_id: string;
+  course_id: string;
+  lesson_id: string | null;
+  sender_id: string;
+  sender_role: ChatSenderRole;
+  message: string;
+  created_at: string;
+}
+
 export type LessonStatus = 'completed' | 'available' | 'locked';
 
 export interface CourseExam {

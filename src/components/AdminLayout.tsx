@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, ArrowLeftRight, BookOpen, ClipboardCheck, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
+import { Activity, ArrowLeftRight, BookOpen, ClipboardCheck, LayoutDashboard, LogOut, Menu, MessageSquare, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
   canManageEnrollmentRequests,
+  canManageMessages,
   canManageStudents,
   canViewLogs,
   roleBadgeClass,
@@ -18,26 +19,31 @@ export default function AdminLayout() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [unansweredCount, setUnansweredCount] = useState(0);
 
   const allowRequests = canManageEnrollmentRequests(role);
+  const allowMessages = canManageMessages(role);
   const allowStudents = canManageStudents(role);
   const allowLogs = canViewLogs(role);
 
   const visibleLinks = useMemo(
     () => [
-      { to: '/admin', label: 'Painel', icon: LayoutDashboard, end: true, showPendingBadge: false },
-      { to: '/admin/cursos', label: 'Cursos', icon: BookOpen, end: false, showPendingBadge: false },
+      { to: '/admin', label: 'Painel', icon: LayoutDashboard, end: true, badgeCount: 0, badgeLabel: '' },
+      { to: '/admin/cursos', label: 'Cursos', icon: BookOpen, end: false, badgeCount: 0, badgeLabel: '' },
       ...(allowRequests
-        ? [{ to: '/admin/solicitacoes', label: 'Solicitações', icon: ClipboardCheck, end: false, showPendingBadge: true }]
+        ? [{ to: '/admin/solicitacoes', label: 'Solicitações', icon: ClipboardCheck, end: false, badgeCount: pendingCount, badgeLabel: 'solicitação(ões) pendente(s)' }]
+        : []),
+      ...(allowMessages
+        ? [{ to: '/admin/duvidas', label: 'Dúvidas', icon: MessageSquare, end: false, badgeCount: unansweredCount, badgeLabel: 'dúvida(s) aguardando resposta' }]
         : []),
       ...(allowStudents
-        ? [{ to: '/admin/alunos', label: 'Alunos', icon: Users, end: false, showPendingBadge: false }]
+        ? [{ to: '/admin/alunos', label: 'Alunos', icon: Users, end: false, badgeCount: 0, badgeLabel: '' }]
         : []),
       ...(allowLogs
-        ? [{ to: '/admin/logs', label: 'Logs', icon: Activity, end: false, showPendingBadge: false }]
+        ? [{ to: '/admin/logs', label: 'Logs', icon: Activity, end: false, badgeCount: 0, badgeLabel: '' }]
         : []),
     ],
-    [allowRequests, allowStudents, allowLogs],
+    [allowRequests, allowMessages, allowStudents, allowLogs, pendingCount, unansweredCount],
   );
 
   const loadPendingCount = useCallback(async () => {
@@ -52,15 +58,42 @@ export default function AdminLayout() {
     if (!error && typeof count === 'number') setPendingCount(count);
   }, [allowRequests]);
 
+  const loadUnansweredCount = useCallback(async () => {
+    if (!allowMessages) {
+      setUnansweredCount(0);
+      return;
+    }
+    const { data, error } = await supabase
+      .from('course_messages')
+      .select('student_id, course_id, sender_role, created_at')
+      .order('created_at', { ascending: true });
+    if (error || !data) return;
+    const latestByThread = new Map<string, string>();
+    for (const row of data as { student_id: string; course_id: string; sender_role: string }[]) {
+      latestByThread.set(`${row.student_id}:${row.course_id}`, row.sender_role);
+    }
+    let waiting = 0;
+    for (const senderRole of latestByThread.values()) {
+      if (senderRole === 'student') waiting++;
+    }
+    setUnansweredCount(waiting);
+  }, [allowMessages]);
+
   useEffect(() => {
     void loadPendingCount();
-  }, [loadPendingCount, location.pathname]);
+    void loadUnansweredCount();
+  }, [loadPendingCount, loadUnansweredCount, location.pathname]);
 
   useEffect(() => {
     const onUpdated = () => void loadPendingCount();
+    const onMsgUpdated = () => void loadUnansweredCount();
     window.addEventListener('enrollment-requests-updated', onUpdated);
-    return () => window.removeEventListener('enrollment-requests-updated', onUpdated);
-  }, [loadPendingCount]);
+    window.addEventListener('course-messages-updated', onMsgUpdated);
+    return () => {
+      window.removeEventListener('enrollment-requests-updated', onUpdated);
+      window.removeEventListener('course-messages-updated', onMsgUpdated);
+    };
+  }, [loadPendingCount, loadUnansweredCount]);
 
   useEffect(() => {
     if (!open) return;
@@ -77,8 +110,7 @@ export default function AdminLayout() {
   }, [open]);
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-      isActive ? 'bg-sky-500/15 text-sky-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'
+    `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${isActive ? 'bg-sky-500/15 text-sky-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'
     }`;
 
   const nav = (
@@ -103,12 +135,12 @@ export default function AdminLayout() {
           <NavLink key={l.to} to={l.to} end={l.end} className={linkClass} onClick={() => setOpen(false)}>
             <l.icon className="h-4 w-4 shrink-0" />
             <span className="flex-1">{l.label}</span>
-            {l.showPendingBadge && pendingCount > 0 && (
+            {l.badgeCount > 0 && (
               <span
                 className="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold tabular-nums text-amber-200 ring-1 ring-amber-400/40"
-                aria-label={`${pendingCount} solicitação(ões) pendente(s)`}
+                aria-label={`${l.badgeCount} ${l.badgeLabel}`}
               >
-                {pendingCount}
+                {l.badgeCount}
               </span>
             )}
           </NavLink>
