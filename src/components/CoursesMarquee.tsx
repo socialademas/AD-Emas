@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock, Pause, Play } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import type { Course } from '../types/database';
 import { HiddenBadge } from './Badges';
+import { assetUrl } from '../lib/format';
 
 interface CoursesMarqueeProps {
   courses: Course[];
   loading: boolean;
 }
 
-const SPEED_PX_PER_SEC = 42;
-const MANUAL_STEP_PX = 340;
+const MANUAL_STEP_PX = 360;
 
 function courseWorkload(course: Course): string {
   const title = course.title.toLowerCase();
@@ -19,105 +19,95 @@ function courseWorkload(course: Course): string {
 }
 
 export default function CoursesMarquee({ courses, loading }: CoursesMarqueeProps) {
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const halfWidthRef = useRef(0);
-  const offsetRef = useRef(0);
-  const targetNudgeRef = useRef(0);
-  const pausedRef = useRef(false);
-  const reducedMotionRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const showCarouselControls = courses.length > 3;
 
-  const [isPaused, setIsPaused] = useState(false);
-
-  // Duplica visualmente os cursos quando há poucos cadastrados para manter a trilha preenchida sem espaços vazios
-  const baseItems = useMemo(() => {
-    if (courses.length === 0) return [];
-    const repeatCount = Math.max(1, Math.ceil(6 / courses.length));
-    const list: { course: Course; key: string }[] = [];
-    for (let r = 0; r < repeatCount; r++) {
-      for (const c of courses) {
-        list.push({ course: c, key: `${r}-${c.id}` });
-      }
-    }
-    return list;
-  }, [courses]);
-
-  // Duas metades idênticas garantem o loop infinito contínuo (wrap em halfWidth)
-  const loopItems = useMemo(
-    () => [
-      ...baseItems.map((item) => ({ ...item, loopKey: `a-${item.key}` })),
-      ...baseItems.map((item) => ({ ...item, loopKey: `b-${item.key}` })),
-    ],
-    [baseItems],
-  );
-
-  const updatePause = (paused: boolean) => {
-    pausedRef.current = paused;
-    setIsPaused(paused);
+  const scrollByStep = (delta: number) => {
+    scrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
   };
 
-  useEffect(() => {
-    if (loopItems.length === 0) return;
+  const renderCard = (course: Course, isHorizontal: boolean) => {
+    const isOpen = !course.is_hidden;
+    const coverSrc = assetUrl(course.thumbnail_url);
 
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    reducedMotionRef.current = mq.matches;
-    const onMqChange = (e: MediaQueryListEvent) => {
-      reducedMotionRef.current = e.matches;
-    };
-    mq.addEventListener?.('change', onMqChange);
+    return (
+      <Link
+        key={course.id}
+        to={`/curso/${course.id}`}
+        className={`group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/75 backdrop-blur-md transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-1 hover:border-[#00B8FF]/60 hover:bg-slate-900/90 hover:shadow-xl hover:shadow-[#00B8FF]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00B8FF] ${
+          isHorizontal ? 'w-[300px] shrink-0 snap-start sm:w-[350px]' : 'w-full'
+        }`}
+      >
+        {/* Capa do curso */}
+        <div className="relative aspect-video w-full overflow-hidden bg-slate-950/80">
+          {coverSrc ? (
+            <img
+              src={coverSrc}
+              alt={`Capa do curso ${course.title}`}
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#07142b] via-[#0c2247] to-[#07142b]">
+              <BookOpen className="h-10 w-10 text-[#00B8FF]/50" />
+            </div>
+          )}
 
-    const measure = () => {
-      if (!trackRef.current) return;
-      halfWidthRef.current = trackRef.current.scrollWidth / 2;
-    };
-    measure();
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/15 to-transparent"
+          />
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    if (ro && trackRef.current) ro.observe(trackRef.current);
+          {/* Badges sobre a capa */}
+          <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
+            {isOpen ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00B8FF]/45 bg-slate-950/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#38bdf8] backdrop-blur-md">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#00B8FF]" />
+                Inscrições Abertas
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 backdrop-blur-md">
+                Em breve
+              </span>
+            )}
+          </div>
 
-    let rafId = 0;
-    let lastTime = performance.now();
+          {course.is_hidden && (
+            <div className="absolute right-3 top-3">
+              <HiddenBadge />
+            </div>
+          )}
+        </div>
 
-    const tick = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
+        {/* Informações do curso */}
+        <div className="flex flex-1 flex-col justify-between p-5">
+          <div>
+            <h3 className="line-clamp-1 text-lg font-bold text-white transition-colors group-hover:text-[#00B8FF]">
+              {course.title}
+            </h3>
 
-      const half = halfWidthRef.current;
-      if (half > 0 && trackRef.current) {
-        if (!pausedRef.current && !reducedMotionRef.current) {
-          offsetRef.current += SPEED_PX_PER_SEC * dt;
-        }
+            <p className="mt-1.5 line-clamp-2 text-sm text-slate-300">
+              {course.description || 'Capacitação prática e gratuita para a comunidade.'}
+            </p>
+          </div>
 
-        // Suaviza o deslocamento manual dos botões < e >
-        if (Math.abs(targetNudgeRef.current) > 0.25) {
-          const step = targetNudgeRef.current * Math.min(1, dt * 10);
-          offsetRef.current += step;
-          targetNudgeRef.current -= step;
-        } else if (targetNudgeRef.current !== 0) {
-          offsetRef.current += targetNudgeRef.current;
-          targetNudgeRef.current = 0;
-        }
-
-        // Wrap infinito sem salto visual
-        if (offsetRef.current >= half) offsetRef.current -= half;
-        if (offsetRef.current < 0) offsetRef.current += half;
-
-        trackRef.current.style.transform = `translate3d(-${offsetRef.current.toFixed(2)}px, 0, 0)`;
-      }
-
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      ro?.disconnect();
-      mq.removeEventListener?.('change', onMqChange);
-    };
-  }, [loopItems.length]);
-
-  const nudge = (delta: number) => {
-    targetNudgeRef.current += delta;
+          <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-slate-300">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#00B8FF]" />
+              <span className="truncate">
+                {courseWorkload(course)}
+                {course.instructor_name && (
+                  <span className="text-slate-400"> • {course.instructor_name}</span>
+                )}
+              </span>
+            </span>
+            <span className="ml-2 inline-flex shrink-0 items-center gap-1 font-semibold text-[#00B8FF] transition-[gap] group-hover:gap-1.5">
+              Detalhes <ArrowRight className="h-3.5 w-3.5" />
+            </span>
+          </div>
+        </div>
+      </Link>
+    );
   };
 
   return (
@@ -126,25 +116,14 @@ export default function CoursesMarquee({ courses, loading }: CoursesMarqueeProps
       <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Cursos Disponíveis</h2>
-          <p className="mt-1 text-sm text-slate-400">Rolagem contínua • Clique em um curso para ver detalhes</p>
+          <p className="mt-1 text-sm text-slate-400">Clique em um curso para ver detalhes e solicitar inscrição</p>
         </div>
 
-        <div className="flex items-center justify-between gap-3 sm:justify-end">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-            {isPaused ? (
-              <>
-                <Play className="h-3.5 w-3.5 text-[#00B8FF]" /> Pausado
-              </>
-            ) : (
-              <>
-                <Pause className="h-3.5 w-3.5 text-slate-400" /> Pausar ao passar o mouse
-              </>
-            )}
-          </span>
-          <div className="flex items-center gap-2">
+        {showCarouselControls && (
+          <div className="flex items-center gap-2 self-end sm:self-auto">
             <button
               type="button"
-              onClick={() => nudge(-MANUAL_STEP_PX)}
+              onClick={() => scrollByStep(-MANUAL_STEP_PX)}
               aria-label="Voltar cursos"
               className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-slate-900/70 text-slate-200 backdrop-blur-md transition-colors hover:border-[#00B8FF]/60 hover:text-[#00B8FF] active:scale-95"
             >
@@ -152,27 +131,30 @@ export default function CoursesMarquee({ courses, loading }: CoursesMarqueeProps
             </button>
             <button
               type="button"
-              onClick={() => nudge(MANUAL_STEP_PX)}
+              onClick={() => scrollByStep(MANUAL_STEP_PX)}
               aria-label="Avançar cursos"
               className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-slate-900/70 text-slate-200 backdrop-blur-md transition-colors hover:border-[#00B8FF]/60 hover:text-[#00B8FF] active:scale-95"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Conteúdo do carrossel */}
+      {/* Lista / Carrossel de cursos (sem duplicar) */}
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Carregando cursos disponíveis">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-label="Carregando cursos disponíveis">
           {[0, 1, 2].map((n) => (
             <div
               key={n}
-              className="h-36 animate-pulse rounded-2xl border border-white/10 bg-slate-900/60 p-5"
+              className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60"
             >
-              <div className="h-5 w-28 rounded-full bg-white/10" />
-              <div className="mt-3 h-5 w-2/3 rounded bg-white/10" />
-              <div className="mt-2 h-4 w-full rounded bg-white/10" />
+              <div className="aspect-video w-full animate-pulse bg-white/10" />
+              <div className="p-5">
+                <div className="h-5 w-2/3 animate-pulse rounded bg-white/10" />
+                <div className="mt-2.5 h-4 w-full animate-pulse rounded bg-white/10" />
+                <div className="mt-4 h-4 w-1/2 animate-pulse rounded bg-white/10" />
+              </div>
             </div>
           ))}
         </div>
@@ -184,66 +166,16 @@ export default function CoursesMarquee({ courses, loading }: CoursesMarqueeProps
             Os cursos da Assembleia de Deus — Emas - PB serão publicados aqui em breve.
           </p>
         </div>
-      ) : (
+      ) : showCarouselControls ? (
         <div
-          className="marquee-fade-mask relative overflow-hidden py-2"
-          onMouseEnter={() => updatePause(true)}
-          onMouseLeave={() => updatePause(false)}
-          onFocusCapture={() => updatePause(true)}
-          onBlurCapture={() => updatePause(false)}
-          onTouchStart={() => updatePause(true)}
-          onTouchEnd={() => updatePause(false)}
-          onTouchCancel={() => updatePause(false)}
+          ref={scrollRef}
+          className="flex snap-x snap-mandatory gap-5 overflow-x-auto pb-3 pt-1"
         >
-          <div ref={trackRef} className="flex w-max gap-4 will-change-transform">
-            {loopItems.map(({ course, loopKey }) => {
-              const isOpen = !course.is_hidden;
-              return (
-                <Link
-                  key={loopKey}
-                  to={`/curso/${course.id}`}
-                  className="group flex w-[290px] shrink-0 flex-col justify-between rounded-2xl border border-white/10 bg-slate-900/70 p-5 backdrop-blur-md transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[#00B8FF]/60 hover:bg-slate-900/90 hover:shadow-xl hover:shadow-[#00B8FF]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00B8FF] sm:w-[340px]"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      {isOpen ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00B8FF]/35 bg-[#00B8FF]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#38bdf8]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#00B8FF]" />
-                          Inscrições Abertas
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
-                          Em breve
-                        </span>
-                      )}
-                      {course.is_hidden && <HiddenBadge />}
-                    </div>
-
-                    <h3 className="mt-3 truncate text-lg font-bold text-white transition-colors group-hover:text-[#00B8FF]">
-                      {course.title}
-                    </h3>
-
-                    <p className="mt-1 truncate text-sm text-slate-300">
-                      {course.description || 'Capacitação prática e gratuita para a comunidade.'}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
-                      <Clock className="h-3.5 w-3.5 text-[#00B8FF]" />
-                      {courseWorkload(course)}
-                      {course.instructor_name && (
-                        <span className="text-slate-400"> • {course.instructor_name}</span>
-                      )}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#00B8FF] transition-[gap] group-hover:gap-1.5">
-                      Detalhes <ArrowRight className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          {courses.map((course) => renderCard(course, true))}
+        </div>
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {courses.map((course) => renderCard(course, false))}
         </div>
       )}
     </section>
