@@ -172,19 +172,19 @@ export default function AdminLayout() {
 
   return (
     <div className="flex min-h-dvh bg-navy-900">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-white/10 bg-navy-950/70 p-4 lg:flex">{nav}</aside>
+      <aside className="safe-top safe-bottom sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-white/10 bg-navy-950/70 p-4 lg:flex">{nav}</aside>
 
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu de navegação do Gerenciador">
           <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={() => setOpen(false)} />
-          <aside className="animate-fade-up absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-white/10 bg-navy-950 p-4">
+          <aside className="animate-fade-up safe-top safe-bottom absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-white/10 bg-navy-950 p-4">
             {nav}
           </aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-white/10 bg-navy-900/90 px-4 backdrop-blur lg:hidden">
+        <header className="safe-top sticky top-0 z-30 flex min-h-14 items-center justify-between border-b border-white/10 bg-navy-900/90 px-4 backdrop-blur lg:hidden">
           <button
             type="button"
             className="btn-ghost btn-sm"
@@ -200,7 +200,7 @@ export default function AdminLayout() {
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
           <Outlet />
         </main>
-        <footer className="space-y-1 border-t border-white/10 px-6 py-4 text-center text-xs text-slate-400">
+        <footer className="safe-bottom space-y-1 border-t border-white/10 px-6 py-4 text-center text-xs text-slate-400">
           <p>
             Templo Central da Assembleia de Deus — Emas - PB · "Tudo o que fizerem, façam de todo o coração, como para o Senhor." — Colossenses 3:23
           </p>

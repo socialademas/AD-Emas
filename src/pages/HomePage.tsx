@@ -93,7 +93,7 @@ export default function HomePage() {
       )}
 
       {/* Header fixo e limpo */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#050d1e]/80 backdrop-blur-md">
+      <header className="safe-top sticky top-0 z-40 border-b border-white/10 bg-[#050d1e]/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">
           {/* Esquerda: Logo + Identidade institucional */}
           <Link to="/" className="flex min-w-0 items-center gap-3">

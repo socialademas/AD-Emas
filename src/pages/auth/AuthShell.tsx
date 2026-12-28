@@ -5,7 +5,7 @@ import Logo from '../../components/Logo';
 
 export default function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="circuit-bg flex min-h-dvh flex-col">
+    <div className="circuit-bg safe-top safe-bottom safe-x flex min-h-dvh flex-col">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-10">
         <Link to="/" className="mb-5 inline-flex min-h-11 items-center gap-1.5 self-start text-sm text-slate-300 hover:text-white">
           <ArrowLeft className="h-4 w-4" /> Voltar ao início

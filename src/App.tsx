@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import AdminLayout from './components/AdminLayout';
 import { isLocalMode } from './lib/supabase';
 import LocalModeBar from './components/LocalModeBar';
+import InstallAppPrompt from './components/InstallAppPrompt';
 import { FullPageSpinner } from './components/ui';
 import HomePage from './pages/HomePage';
 
@@ -40,6 +41,7 @@ export default function App() {
     <>
       <ScrollToTop />
       {isLocalMode && <LocalModeBar />}
+      <InstallAppPrompt />
       <Suspense fallback={<FullPageSpinner />}>
         <Routes>
           <Route path="/" element={<HomePage />} />

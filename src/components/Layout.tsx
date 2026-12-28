@@ -18,8 +18,7 @@ export default function Layout() {
   };
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-      isActive ? 'bg-sky-500/15 text-sky-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'
+    `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-sky-500/15 text-sky-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'
     }`;
 
   return (
@@ -42,7 +41,7 @@ export default function Layout() {
           </div>
         )}
 
-        <header className="border-b border-white/10 bg-navy-900/90 backdrop-blur-md">
+        <header className="safe-top border-b border-white/10 bg-navy-900/90 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">
             <Link to="/app" className="shrink-0">
               <Logo size={38} />
