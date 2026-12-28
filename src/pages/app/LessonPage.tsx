@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, FileDown, Lock, ShieldCheck } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileDown, Lock, MapPin, ShieldCheck } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCourseData } from '../../hooks/useCourseData';
@@ -9,10 +9,10 @@ import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import LessonList from '../../components/LessonList';
-import { HiddenBadge, ReleaseBadge } from '../../components/Badges';
+import { HiddenBadge, LessonTypeBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { hasClip, lessonStatus, lockReason, requiredSeconds, usefulDuration } from '../../lib/progress';
-import { formatSeconds, isUuid } from '../../lib/format';
+import { formatDateTime, formatSeconds, formatSessionDateTime, isUuid } from '../../lib/format';
 
 const SAVE_INTERVAL_MS = 10_000;
 
@@ -73,20 +73,21 @@ export default function LessonPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonId, loading]);
 
+  const isInPerson = (lesson?.lesson_type ?? outline?.lesson_type ?? 'online') === 'in_person';
   const useful = useMemo(() => {
-    if (!lesson) return 0;
+    if (!lesson || isInPerson) return 0;
     const u = usefulDuration(lesson);
     return u > 0 ? u : detectedDuration;
-  }, [lesson, detectedDuration]);
+  }, [lesson, isInPerson, detectedDuration]);
   const required = requiredSeconds(useful);
   const reachedHalf = useful > 0 && watched >= Math.max(1, required);
-  const canComplete = isAdmin || reachedHalf;
+  const canComplete = !isInPerson && (isAdmin || reachedHalf);
   const completed = Boolean(progress?.completed);
 
   /* ------------------------- persistência ------------------------- */
 
   const saveProgress = useCallback(async () => {
-    if (!user || !lessonId) return;
+    if (!user || !lessonId || isInPerson) return;
     const value = Math.floor(watchedRef.current);
     if (value <= savedRef.current) return;
     savedRef.current = value;
@@ -136,7 +137,7 @@ export default function LessonPage() {
   const nextOpenable = nextLesson && (isAdmin || lessonStatus(nextLesson, progressMap.get(nextLesson.id)) !== 'locked');
 
   const completeLesson = async () => {
-    if (!user || !lessonId || !canComplete) return;
+    if (!user || !lessonId || !canComplete || isInPerson) return;
     setCompleting(true);
     const value = Math.max(Math.floor(watchedRef.current), progress?.watched_seconds ?? 0);
     const { data, error: err } = await supabase
@@ -214,46 +215,146 @@ export default function LessonPage() {
                 </Alert>
               )}
 
-              <VideoPlayer
-                url={lesson.video_embed_url}
-                title={lesson.title}
-                nextLesson={
-                  nextLesson
-                    ? {
-                        title: nextLesson.title,
-                        to: `/app/curso/${course.id}/modulo/${nextLesson.moduleId}/aula/${nextLesson.id}`,
-                        locked: !nextOpenable,
-                        lockLabel: !nextOpenable ? lockReason(nextLesson) : undefined,
-                      }
-                    : null
-                }
-                startSeconds={lesson.start_seconds}
-                endSeconds={lesson.end_seconds}
-                initialWatched={initialWatched}
-                maxWatched={useful > 0 ? useful : undefined}
-                onWatchedChange={onWatchedChange}
-                onDuration={(d) => setDetectedDuration((prev) => (prev === d ? prev : d))}
-              />
+              {isInPerson && !lesson.video_embed_url?.trim() ? (
+                <div className="card overflow-hidden p-6 sm:p-8">
+                  <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+                    <div
+                      className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl ring-1 ${
+                        completed
+                          ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/35'
+                          : 'bg-amber-500/15 text-amber-300 ring-amber-400/35'
+                      }`}
+                    >
+                      {completed ? <CalendarCheck2 className="h-7 w-7" /> : <MapPin className="h-7 w-7" />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <LessonTypeBadge type="in_person" />
+                        {completed ? (
+                          <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+                            <CheckCircle2 className="h-3 w-3" /> Presença confirmada
+                          </span>
+                        ) : (
+                          <span className="badge bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/30">
+                            <Clock className="h-3 w-3" /> Presença pendente
+                          </span>
+                        )}
+                      </div>
+                      <h2 className="mt-2 text-lg font-bold">
+                        {completed
+                          ? 'Presença confirmada nesta aula presencial!'
+                          : 'Aula presencial — aguardando confirmação de presença'}
+                      </h2>
+                      {(lesson.session_at || lesson.session_location) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {lesson.session_at && (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/30">
+                              <CalendarClock className="h-3.5 w-3.5" /> {formatSessionDateTime(lesson.session_at)}
+                            </span>
+                          )}
+                          {lesson.session_location && (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-200 ring-1 ring-white/15">
+                              <MapPin className="h-3.5 w-3.5 text-amber-300" /> {lesson.session_location}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p className="mt-1.5 text-sm text-slate-300">
+                        {completed
+                          ? `Sua participação foi confirmada pela coordenação${
+                              progress?.completed_at ? ` em ${formatDateTime(progress.completed_at)}` : ''
+                            } e já conta na barra de progresso do curso.`
+                          : `Esta aula acontece presencialmente${
+                              lesson.session_location ? ` em ${lesson.session_location}` : ' no Templo Central da Assembleia de Deus — Emas - PB'
+                            }. A presença é confirmada exclusivamente pelo administrador.`}
+                      </p>
+                      {isAdmin && (
+                        <Link to={`/admin/cursos/${course.id}`} className="btn-secondary btn-sm mt-4">
+                          Registrar presenças no Gerenciador →
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <VideoPlayer
+                  url={lesson.video_embed_url}
+                  title={lesson.title}
+                  nextLesson={
+                    nextLesson
+                      ? {
+                          title: nextLesson.title,
+                          to: `/app/curso/${course.id}/modulo/${nextLesson.moduleId}/aula/${nextLesson.id}`,
+                          locked: !nextOpenable,
+                          lockLabel: !nextOpenable ? lockReason(nextLesson) : undefined,
+                        }
+                      : null
+                  }
+                  startSeconds={lesson.start_seconds}
+                  endSeconds={lesson.end_seconds}
+                  initialWatched={initialWatched}
+                  maxWatched={useful > 0 ? useful : undefined}
+                  onWatchedChange={onWatchedChange}
+                  onDuration={(d) => setDetectedDuration((prev) => (prev === d ? prev : d))}
+                />
+              )}
 
               <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
-                  <h1 className="text-2xl font-bold tracking-tight">{lesson.title}</h1>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-2xl font-bold tracking-tight">{lesson.title}</h1>
+                    <LessonTypeBadge type={lesson.lesson_type} />
+                  </div>
                   <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-slate-400">
-                    {useful > 0 && (
+                    {useful > 0 && !isInPerson && (
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-4 w-4" /> {formatSeconds(useful)} {hasClip(lesson) ? '(trecho)' : ''}
                       </span>
                     )}
-                    {completed && (
-                      <span className="inline-flex items-center gap-1 text-emerald-300">
-                        <CheckCircle2 className="h-4 w-4" /> Aula concluída
-                      </span>
+                    {isInPerson ? (
+                      <>
+                        {lesson.session_at && (
+                          <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                            <CalendarClock className="h-4 w-4" /> {formatSessionDateTime(lesson.session_at)}
+                          </span>
+                        )}
+                        {lesson.session_location && (
+                          <span className="inline-flex items-center gap-1 text-slate-300">
+                            <MapPin className="h-4 w-4 text-amber-300" /> {lesson.session_location}
+                          </span>
+                        )}
+                        {completed ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-300">
+                            <CheckCircle2 className="h-4 w-4" /> Presença confirmada
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-amber-300">
+                            <Clock className="h-4 w-4" /> Presença pendente (confirmada pelo administrador)
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      completed && (
+                        <span className="inline-flex items-center gap-1 text-emerald-300">
+                          <CheckCircle2 className="h-4 w-4" /> Aula concluída
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
 
                 <div className="shrink-0">
-                  {completed ? (
+                  {isInPerson ? (
+                    completed ? (
+                      <span className="btn bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+                        <CheckCircle2 className="h-4 w-4" /> Presença confirmada
+                      </span>
+                    ) : (
+                      <span className="btn bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35">
+                        <MapPin className="h-4 w-4" /> Presença pendente
+                      </span>
+                    )
+                  ) : completed ? (
                     <span className="btn bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
                       <CheckCircle2 className="h-4 w-4" /> Concluída
                     </span>
@@ -270,7 +371,17 @@ export default function LessonPage() {
                 </div>
               </div>
 
-              {!completed &&
+              {isInPerson && lesson.video_embed_url?.trim() && (
+                <Alert type={completed ? 'success' : 'info'} className="mt-4">
+                  {completed
+                    ? `Presença confirmada pela coordenação${
+                        progress?.completed_at ? ` em ${formatDateTime(progress.completed_at)}` : ''
+                      }. Você pode rever o vídeo de apoio acima sempre que quiser.`
+                    : 'Esta é uma aula presencial com vídeo de apoio. A presença só é confirmada pelo administrador e passa a contar no seu progresso após a confirmação.'}
+                </Alert>
+              )}
+
+              {!isInPerson && !completed &&
                 (!lesson.video_embed_url?.trim() ? (
                   <Alert type="info" className="mt-4">
                     {isAdmin ? (

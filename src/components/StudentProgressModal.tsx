@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckSquare, Clock, Square } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import type { Course, Lesson, LessonProgress, Module, Profile } from '../types/database';
+import { LessonTypeBadge } from './Badges';
 import ProgressBar from './ProgressBar';
 import { Alert, Modal, Spinner, useToast } from './ui';
 import { formatSeconds } from '../lib/format';
@@ -197,11 +198,18 @@ export default function StudentProgressModal({ open, onClose, student, course, o
                                   <span className="truncate">
                                     {li + 1}. {l.title}
                                   </span>
+                                  {l.lesson_type === 'in_person' && <LessonTypeBadge type="in_person" />}
                                 </span>
-                                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-400">
-                                  <Clock className="h-3 w-3" />
-                                  {formatSeconds(prog?.watched_seconds ?? 0)} / {formatSeconds(usefulDuration(l))}
-                                </span>
+                                {l.lesson_type === 'in_person' ? (
+                                  <span className={`shrink-0 text-xs font-medium ${completed ? 'text-emerald-300' : 'text-amber-300'}`}>
+                                    {completed ? 'Presença confirmada' : 'Presença pendente'}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-400">
+                                    <Clock className="h-3 w-3" />
+                                    {formatSeconds(prog?.watched_seconds ?? 0)} / {formatSeconds(usefulDuration(l))}
+                                  </span>
+                                )}
                               </button>
                             </li>
                           );

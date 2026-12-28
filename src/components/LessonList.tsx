@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
-import { Check, Clock, Lock, Play } from 'lucide-react';
+import { CalendarClock, Check, Clock, Lock, MapPin, Play } from 'lucide-react';
 import type { LessonOutline, LessonProgress } from '../types/database';
 import { lessonStatus, lockReason, usefulDuration } from '../lib/progress';
-import { formatSeconds } from '../lib/format';
-import { ReleaseBadge } from './Badges';
+import { formatSeconds, formatSessionDateTime } from '../lib/format';
+import { LessonTypeBadge, ReleaseBadge } from './Badges';
 
 interface LessonListProps {
   lessons: LessonOutline[];
@@ -22,6 +22,7 @@ export default function LessonList({ lessons, progressMap, basePath, isAdmin, ac
   return (
     <ol className={compact ? 'space-y-1' : 'space-y-2'}>
       {lessons.map((l, i) => {
+        const isInPerson = l.lesson_type === 'in_person';
         const status = lessonStatus(l, progressMap.get(l.id));
         const openable = status !== 'locked' || isAdmin;
         const active = l.id === activeId;
@@ -29,13 +30,25 @@ export default function LessonList({ lessons, progressMap, basePath, isAdmin, ac
 
         const icon =
           status === 'completed' ? (
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-300" title="Assistida">
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-300"
+              title={isInPerson ? 'Presença confirmada' : 'Assistida'}
+            >
               <Check className="h-4 w-4" strokeWidth={3} />
             </span>
           ) : status === 'available' ? (
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-sky-500/20 text-sky-300" title="Disponível">
-              <Play className="h-3.5 w-3.5 translate-x-px" fill="currentColor" />
-            </span>
+            isInPerson ? (
+              <span
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-amber-500/20 text-amber-300"
+                title="Aula presencial — presença pendente"
+              >
+                <MapPin className="h-4 w-4" />
+              </span>
+            ) : (
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-sky-500/20 text-sky-300" title="Disponível">
+                <Play className="h-3.5 w-3.5 translate-x-px" fill="currentColor" />
+              </span>
+            )
           ) : (
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/5 text-slate-400" title="Bloqueada">
               <Lock className="h-3.5 w-3.5" />
@@ -53,16 +66,39 @@ export default function LessonList({ lessons, progressMap, basePath, isAdmin, ac
                 <span className={`font-medium ${status === 'locked' && !isAdmin ? 'text-slate-400' : 'text-white'} ${compact ? 'text-sm' : ''}`}>
                   {l.title}
                 </span>
+                {isInPerson && <LessonTypeBadge type="in_person" />}
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                {dur > 0 && (
+                {isInPerson && l.session_at && (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                    <CalendarClock className="h-3 w-3" /> {formatSessionDateTime(l.session_at)}
+                  </span>
+                )}
+                {isInPerson && l.session_location && !compact && (
+                  <span className="inline-flex items-center gap-1 text-slate-300">
+                    <MapPin className="h-3 w-3 text-amber-300" /> {l.session_location}
+                  </span>
+                )}
+                {dur > 0 && !isInPerson && (
                   <span className="inline-flex items-center gap-1">
                     <Clock className="h-3 w-3" /> {formatSeconds(dur)}
                   </span>
                 )}
-                {status === 'completed' && <span className="text-emerald-300">Assistida</span>}
-                {status === 'available' && <span className="text-sky-300">Disponível</span>}
-                {status === 'locked' && <span className="text-slate-400">🔒 {lockReason(l)}</span>}
+                {isInPerson ? (
+                  status === 'completed' ? (
+                    <span className="text-emerald-300">Presença confirmada</span>
+                  ) : status === 'available' ? (
+                    <span className="text-amber-300">Presença pendente</span>
+                  ) : (
+                    <span className="text-slate-400">🔒 {lockReason(l)}</span>
+                  )
+                ) : (
+                  <>
+                    {status === 'completed' && <span className="text-emerald-300">Assistida</span>}
+                    {status === 'available' && <span className="text-sky-300">Disponível</span>}
+                    {status === 'locked' && <span className="text-slate-400">🔒 {lockReason(l)}</span>}
+                  </>
+                )}
                 {isAdmin && l.release_mode !== 'unlocked' && !compact && <ReleaseBadge mode={l.release_mode} releaseAt={l.release_at} />}
               </div>
             </div>

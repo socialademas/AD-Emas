@@ -1,7 +1,23 @@
-import { CalendarClock, EyeOff, Lock, Unlock } from 'lucide-react';
-import type { ReleaseMode } from '../types/database';
+import { CalendarClock, EyeOff, Lock, MapPin, MonitorPlay, Unlock } from 'lucide-react';
+import type { LessonType, ReleaseMode } from '../types/database';
 import { formatReleaseDate } from '../lib/format';
 import { isReleased } from '../lib/progress';
+
+export function LessonTypeBadge({ type, showOnline = false }: { type?: LessonType | null; showOnline?: boolean }) {
+  if (type === 'in_person') {
+    return (
+      <span className="badge bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35">
+        <MapPin className="h-3 w-3" /> Presencial
+      </span>
+    );
+  }
+  if (!showOnline) return null;
+  return (
+    <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
+      <MonitorPlay className="h-3 w-3" /> Online
+    </span>
+  );
+}
 
 export function HiddenBadge() {
   return (

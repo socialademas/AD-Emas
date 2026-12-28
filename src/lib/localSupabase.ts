@@ -824,10 +824,15 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       if (!lesson || !canViewModule(db, uid, lesson.module_id) || !isLessonReleased(lesson.release_mode, lesson.release_at)) {
         return { message: 'Esta aula está bloqueada.' };
       }
+      if (lesson.lesson_type === 'in_person') {
+        if ((!old && next.completed) || (old && next.completed !== old.completed)) {
+          return { message: 'Aulas presenciais só podem ter a presença alterada por um administrador.' };
+        }
+      }
       if (old) {
         next.watched_seconds = Math.max(next.watched_seconds, old.watched_seconds);
       }
-      if (next.completed && !old?.completed) {
+      if (lesson.lesson_type !== 'in_person' && next.completed && !old?.completed) {
         const useful =
           lesson.start_seconds != null && lesson.end_seconds != null && lesson.end_seconds > lesson.start_seconds
             ? lesson.end_seconds - lesson.start_seconds
@@ -890,6 +895,9 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           module_id: String(raw.module_id),
           title: String(raw.title ?? ''),
           description: (raw.description as string | null) ?? null,
+          lesson_type: raw.lesson_type === 'in_person' ? 'in_person' : 'online',
+          session_at: (raw.session_at as string | null) ?? null,
+          session_location: (raw.session_location as string | null) ?? null,
           video_embed_url: (raw.video_embed_url as string | null) ?? null,
           material_url: (raw.material_url as string | null) ?? null,
           duration_seconds: Number(raw.duration_seconds ?? 0),
@@ -1349,6 +1357,9 @@ export const localSupabaseClient = {
           module_id: l.module_id,
           title: l.title,
           description: l.description,
+          lesson_type: l.lesson_type ?? 'online',
+          session_at: l.session_at ?? null,
+          session_location: l.session_location ?? null,
           duration_seconds: l.duration_seconds,
           start_seconds: l.start_seconds,
           end_seconds: l.end_seconds,

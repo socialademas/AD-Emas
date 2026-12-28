@@ -1,5 +1,6 @@
 export type Role = 'student' | 'editor' | 'admin' | 'super_admin';
 export type ReleaseMode = 'locked' | 'unlocked' | 'scheduled';
+export type LessonType = 'online' | 'in_person';
 export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
 export type EducationLevel = 'nenhum' | 'fundamental' | 'medio' | 'superior';
 export type ComputerKnowledgeLevel = 'nenhum' | 'basico' | 'intermediario' | 'avancado';
@@ -75,6 +76,9 @@ export interface Lesson {
   module_id: string;
   title: string;
   description: string | null;
+  lesson_type?: LessonType;
+  session_at?: string | null;
+  session_location?: string | null;
   video_embed_url: string | null;
   material_url: string | null;
   duration_seconds: number;
@@ -92,6 +96,9 @@ export interface LessonOutline {
   module_id: string;
   title: string;
   description: string | null;
+  lesson_type?: LessonType;
+  session_at?: string | null;
+  session_location?: string | null;
   duration_seconds: number;
   start_seconds: number | null;
   end_seconds: number | null;

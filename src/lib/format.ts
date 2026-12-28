@@ -38,6 +38,17 @@ export function formatDateTime(iso: string): string {
   return `${formatDate(iso)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const WEEKDAYS_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+/** "Sáb, 03/01/2026 às 14:00" — ideal para exibir data e horário de aulas presenciais/práticas */
+export function formatSessionDateTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const wd = WEEKDAYS_PT[d.getDay()] ?? '';
+  return `${wd}, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} às ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** ISO → valor para <input type="datetime-local"> (horário local) */
 export function isoToLocalInput(iso: string | null): string {
   if (!iso) return '';

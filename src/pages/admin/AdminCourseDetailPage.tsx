@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  CalendarCheck2,
   CalendarClock,
   CheckSquare,
   ClipboardList,
@@ -15,6 +16,8 @@ import {
   FileText,
   Layers,
   Lock,
+  MapPin,
+  MonitorPlay,
   Pencil,
   PlaySquare,
   Plus,
@@ -31,18 +34,20 @@ import { useAuth } from '../../contexts/AuthContext';
 import { canManageCourseExams, canManageCourseStudents } from '../../lib/permissions';
 import { exportStudentsExcel, exportStudentsPdf, type StudentExportRow } from '../../lib/exportReports';
 import { logActivity } from '../../lib/activityLog';
-import type { Course, Enrollment, Lesson, LessonProgress, Module, Profile, ReleaseMode } from '../../types/database';
+import type { Course, Enrollment, Lesson, LessonProgress, LessonType, Module, Profile, ReleaseMode } from '../../types/database';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
 import AdminCourseExamTab from '../../components/AdminCourseExamTab';
-import { HiddenBadge, ReleaseBadge } from '../../components/Badges';
+import AdminAttendanceTab from '../../components/AdminAttendanceTab';
+import { HiddenBadge, LessonTypeBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
 import {
   computerKnowledgeLabel,
   educationLevelLabel,
   formatSeconds,
+  formatSessionDateTime,
   isoDateToBr,
   isoToLocalInput,
   localInputToIso,
@@ -50,7 +55,7 @@ import {
 } from '../../lib/format';
 import { hasClip, percent, usefulDuration } from '../../lib/progress';
 
-type Tab = 'content' | 'students' | 'exam';
+type Tab = 'content' | 'attendance' | 'students' | 'exam';
 
 interface ModuleForm {
   id?: string;
@@ -64,6 +69,9 @@ interface LessonForm {
   module_id: string;
   title: string;
   description: string;
+  lesson_type: LessonType;
+  session_at_local: string;
+  session_location: string;
   video_embed_url: string;
   material_url: string;
   duration_seconds: string;
@@ -80,6 +88,9 @@ function emptyLesson(moduleId: string): LessonForm {
     module_id: moduleId,
     title: '',
     description: '',
+    lesson_type: 'online',
+    session_at_local: '',
+    session_location: '',
     video_embed_url: '',
     material_url: '',
     duration_seconds: '0',
@@ -135,6 +146,7 @@ export default function AdminCourseDetailPage() {
   // Progress adjustment modal
   const [progressTarget, setProgressTarget] = useState<Profile | null>(null);
   const [exportingStudents, setExportingStudents] = useState<'excel' | 'pdf' | null>(null);
+  const [attendanceLessonId, setAttendanceLessonId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!courseId) return;
@@ -348,6 +360,9 @@ export default function AdminCourseDetailPage() {
       module_id: l.module_id,
       title: l.title,
       description: l.description ?? '',
+      lesson_type: l.lesson_type ?? 'online',
+      session_at_local: isoToLocalInput(l.session_at ?? null),
+      session_location: l.session_location ?? '',
       video_embed_url: l.video_embed_url ?? '',
       material_url: l.material_url ?? '',
       duration_seconds: String(l.duration_seconds ?? 0),
@@ -374,7 +389,7 @@ export default function AdminCourseDetailPage() {
       return toast('error', 'O segundo final deve ser maior que o segundo inicial.');
     }
     const hasClipRange = startSec != null && endSec != null && endSec > startSec;
-    if (lessonForm.video_embed_url.trim() && !hasClipRange && duration <= 0) {
+    if (lessonForm.lesson_type === 'online' && lessonForm.video_embed_url.trim() && !hasClipRange && duration <= 0) {
       return toast('error', 'Informe a duração total da aula em segundos (ou aguarde o player detectar automaticamente).');
     }
 
@@ -384,12 +399,24 @@ export default function AdminCourseDetailPage() {
       if (!releaseAtIso) return toast('error', 'Escolha a data e hora de liberação programada.');
     }
 
+    let sessionAtIso: string | null = null;
+    let sessionLocation: string | null = null;
+    if (lessonForm.lesson_type === 'in_person') {
+      if (lessonForm.session_at_local.trim()) {
+        sessionAtIso = localInputToIso(lessonForm.session_at_local);
+      }
+      sessionLocation = lessonForm.session_location.trim() || null;
+    }
+
     setSavingLesson(true);
     const modLessons = lessons.filter((x) => x.module_id === lessonForm.module_id);
     const payload = {
       module_id: lessonForm.module_id,
       title: lessonForm.title.trim(),
       description: lessonForm.description.trim() || null,
+      lesson_type: lessonForm.lesson_type,
+      session_at: sessionAtIso,
+      session_location: sessionLocation,
       video_embed_url: lessonForm.video_embed_url.trim() || null,
       material_url: lessonForm.material_url.trim() || null,
       duration_seconds: duration,
@@ -651,6 +678,17 @@ export default function AdminCourseDetailPage() {
         {allowStudentsTab && (
           <button
             type="button"
+            onClick={() => setTab('attendance')}
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+              tab === 'attendance' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <CalendarCheck2 className="h-4 w-4" /> Presença ({lessons.filter((l) => l.lesson_type === 'in_person').length})
+          </button>
+        )}
+        {allowStudentsTab && (
+          <button
+            type="button"
             onClick={() => setTab('students')}
             className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
               tab === 'students' ? 'border-sky-400 text-sky-300' : 'border-transparent text-slate-400 hover:text-white'
@@ -674,6 +712,29 @@ export default function AdminCourseDetailPage() {
 
       {tab === 'exam' && allowExamTab ? (
         <AdminCourseExamTab courseId={course.id} courseTitle={course.title} profiles={allProfiles} />
+      ) : tab === 'attendance' && allowStudentsTab ? (
+        <AdminAttendanceTab
+          course={course}
+          modules={modules}
+          lessons={lessons}
+          enrolledProfiles={enrollments
+            .map((e) => profileMap.get(e.user_id))
+            .filter((p): p is Profile => Boolean(p))
+            .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '', 'pt-BR'))}
+          courseProgress={courseProgress}
+          initialLessonId={attendanceLessonId}
+          onGoToContent={() => setTab('content')}
+          onProgressUpdated={(updated) => {
+            setCourseProgress((prev) => {
+              const idx = prev.findIndex((p) => p.lesson_id === updated.lesson_id && p.user_id === updated.user_id);
+              if (idx === -1) return [...prev, updated];
+              const copy = [...prev];
+              copy[idx] = updated;
+              return copy;
+            });
+          }}
+          onBulkReload={load}
+        />
       ) : tab === 'content' || !allowStudentsTab ? (
         <div className="space-y-5">
           <div className="flex justify-end">
@@ -772,6 +833,7 @@ export default function AdminCourseDetailPage() {
                                 {String(li + 1).padStart(2, '0')}
                               </span>
                               <span className="font-medium">{l.title}</span>
+                              <LessonTypeBadge type={l.lesson_type} showOnline />
                               <ReleaseBadge mode={l.release_mode} releaseAt={l.release_at} />
                               {hasClip(l) && (
                                 <span className="badge bg-sky-500/10 text-sky-300 ring-1 ring-sky-500/25">
@@ -780,9 +842,27 @@ export default function AdminCourseDetailPage() {
                               )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-400">
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-3 w-3" /> Tempo útil: {formatSeconds(usefulDuration(l))}
-                              </span>
+                              {l.lesson_type === 'in_person' ? (
+                                <>
+                                  {l.session_at && (
+                                    <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                                      <CalendarClock className="h-3 w-3" /> {formatSessionDateTime(l.session_at)}
+                                    </span>
+                                  )}
+                                  {l.session_location && (
+                                    <span className="inline-flex items-center gap-1 text-slate-300">
+                                      <MapPin className="h-3 w-3 text-amber-300" /> {l.session_location}
+                                    </span>
+                                  )}
+                                  <span className="inline-flex items-center gap-1 text-amber-300/80">
+                                    Conclusão por confirmação de presença
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3 w-3" /> Tempo útil: {formatSeconds(usefulDuration(l))}
+                                </span>
+                              )}
                               {l.material_url && (
                                 <span className="inline-flex items-center gap-1 text-sky-300">
                                   <FileText className="h-3 w-3" /> Material anexado
@@ -792,6 +872,26 @@ export default function AdminCourseDetailPage() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
+                            {allowStudentsTab && l.lesson_type === 'in_person' && (
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                onClick={() => {
+                                  setAttendanceLessonId(l.id);
+                                  setTab('attendance');
+                                }}
+                                title="Registrar presença dos alunos nesta aula presencial"
+                              >
+                                <CalendarCheck2 className="h-3.5 w-3.5 text-amber-300" />
+                                Presença (
+                                {
+                                  courseProgress.filter(
+                                    (p) => p.lesson_id === l.id && p.completed && enrolledUserIds.has(p.user_id),
+                                  ).length
+                                }
+                                /{enrollments.length})
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn-ghost btn-sm"
@@ -1140,8 +1240,85 @@ export default function AdminCourseDetailPage() {
             </div>
 
             <div className="sm:col-span-2">
+              <span className="label mb-2">Modalidade da aula *</span>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    {
+                      type: 'online',
+                      label: 'Aula Online',
+                      icon: MonitorPlay,
+                      desc: 'Aluno assiste ao vídeo e conclui ao atingir 50%.',
+                    },
+                    {
+                      type: 'in_person',
+                      label: 'Aula Presencial',
+                      icon: MapPin,
+                      desc: 'Conclusão registrada apenas pelo administrador (presença).',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = lessonForm.lesson_type === opt.type;
+                  return (
+                    <button
+                      key={opt.type}
+                      type="button"
+                      onClick={() => setLessonForm({ ...lessonForm, lesson_type: opt.type })}
+                      className={`flex flex-col items-start rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 ${
+                        selected
+                          ? opt.type === 'in_person'
+                            ? 'border-amber-400 bg-amber-500/15 text-white'
+                            : 'border-sky-400 bg-sky-500/15 text-white'
+                          : 'border-white/10 bg-white/[0.02] text-slate-300 hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-sm font-semibold">
+                        <opt.icon className={`h-4 w-4 ${opt.type === 'in_person' ? 'text-amber-300' : 'text-sky-300'}`} />
+                        {opt.label}
+                      </span>
+                      <span className="mt-0.5 text-xs text-slate-400">{opt.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {lessonForm.lesson_type === 'in_person' && (
+                <div className="mt-3 grid gap-3 rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="label flex items-center gap-1.5" htmlFor="lesson-session-at">
+                      <CalendarClock className="h-4 w-4 text-amber-300" /> Data e horário
+                    </label>
+                    <input
+                      id="lesson-session-at"
+                      type="datetime-local"
+                      className="input"
+                      value={lessonForm.session_at_local}
+                      onChange={(e) => setLessonForm({ ...lessonForm, session_at_local: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label flex items-center gap-1.5" htmlFor="lesson-session-location">
+                      <MapPin className="h-4 w-4 text-amber-300" /> Local da aula
+                    </label>
+                    <input
+                      id="lesson-session-location"
+                      className="input"
+                      placeholder="Ex.: Templo Central — Sala de Informática"
+                      value={lessonForm.session_location}
+                      onChange={(e) => setLessonForm({ ...lessonForm, session_location: e.target.value })}
+                    />
+                  </div>
+                  <p className="text-xs text-slate-300 sm:col-span-2">
+                    Essas informações aparecem para o aluno na lista e nos detalhes da aula presencial/prática.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="sm:col-span-2">
               <label className="label" htmlFor="lesson-video-url">
-                Link de incorporação do vídeo
+                {lessonForm.lesson_type === 'in_person'
+                  ? 'Link de vídeo de apoio (opcional)'
+                  : 'Link de incorporação do vídeo'}
               </label>
               <input
                 id="lesson-video-url"
