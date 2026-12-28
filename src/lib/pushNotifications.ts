@@ -1,7 +1,12 @@
 import { supabase, isLocalMode } from './supabase';
 import { appUrl, assetUrl } from './format';
 
-const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim() || '';
+// Chave PÚBLICA VAPID (segura no front-end; a chave privada fica apenas nos Secrets do Supabase)
+const DEFAULT_VAPID_PUBLIC_KEY =
+  'BKgznWrjbwvfa9GjyqRse5UdiTpxJRPVXWkANXKuNHzdoteIvVpr-N_BQMqiLrdDLuwQggWR0xcQMnyAUlWXON4';
+
+const VAPID_PUBLIC_KEY =
+  (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim() || DEFAULT_VAPID_PUBLIC_KEY;
 
 export function isNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
@@ -24,9 +29,59 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 /**
- * Solicita permissão de notificação ao navegador/celular e, quando VAPID_PUBLIC_KEY
- * e Service Worker estiverem disponíveis, registra a inscrição Web Push no Supabase
- * para entrega mesmo com o aplicativo fechado.
+ * Garante que o aparelho atual (já com permissão 'granted') esteja inscrito
+ * em PushManager e salvo em public.push_subscriptions.
+ */
+export async function ensurePushSubscription(userId: string): Promise<boolean> {
+  if (
+    isLocalMode ||
+    !VAPID_PUBLIC_KEY ||
+    !isNotificationSupported() ||
+    window.Notification.permission !== 'granted' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    return false;
+  }
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
+      });
+    }
+
+    const json = sub.toJSON();
+    const endpoint = sub.endpoint;
+    const p256dh = json.keys?.p256dh;
+    const auth = json.keys?.auth;
+
+    if (!endpoint || !p256dh || !auth) return false;
+
+    const { error } = await supabase.from('push_subscriptions').upsert(
+      {
+        user_id: userId,
+        endpoint,
+        p256dh,
+        auth,
+        user_agent: navigator.userAgent.slice(0, 240),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,endpoint' },
+    );
+    return !error;
+  } catch (err) {
+    console.warn('Falha ao sincronizar inscrição Web Push:', err);
+    return false;
+  }
+}
+
+/**
+ * Solicita permissão de notificação ao navegador/celular e registra a inscrição
+ * Web Push no Supabase para entrega mesmo com o aplicativo fechado.
  */
 export async function enableChatPushNotifications(userId: string): Promise<{
   ok: boolean;
@@ -39,7 +94,7 @@ export async function enableChatPushNotifications(userId: string): Promise<{
       ok: false,
       permission: 'unsupported',
       webPushSubscribed: false,
-      message: 'Este navegador não suporta notificações push.',
+      message: 'Este navegador não suporta notificações. No iPhone, instale o app na Tela de Início primeiro.',
     };
   }
 
@@ -60,42 +115,15 @@ export async function enableChatPushNotifications(userId: string): Promise<{
     };
   }
 
-  let webPushSubscribed = false;
+  const webPushSubscribed = await ensurePushSubscription(userId);
 
-  if (!isLocalMode && VAPID_PUBLIC_KEY && 'serviceWorker' in navigator && 'PushManager' in window) {
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
-        });
-      }
-
-      const json = sub.toJSON();
-      const endpoint = sub.endpoint;
-      const p256dh = json.keys?.p256dh;
-      const auth = json.keys?.auth;
-
-      if (endpoint && p256dh && auth) {
-        const { error } = await supabase.from('push_subscriptions').upsert(
-          {
-            user_id: userId,
-            endpoint,
-            p256dh,
-            auth,
-            user_agent: navigator.userAgent.slice(0, 240),
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id,endpoint' },
-        );
-        if (!error) webPushSubscribed = true;
-      }
-    } catch (err) {
-      console.warn('Inscrição Web Push opcional não concluída:', err);
-    }
-  }
+  // Dispara uma notificação de confirmação imediata para validar que o celular está exibindo
+  void showLocalPushNotification({
+    title: 'Alertas ativados — AD Emas Cursos',
+    body: 'Você será avisado por aqui sempre que chegar uma nova mensagem no chat.',
+    route: '/app',
+    tag: 'ad-emas-push-test',
+  });
 
   return {
     ok: true,

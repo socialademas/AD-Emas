@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { isLocalMode, supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { canManageMessages } from '../lib/permissions';
-import { showLocalPushNotification } from '../lib/pushNotifications';
+import { ensurePushSubscription, showLocalPushNotification } from '../lib/pushNotifications';
 import { useToast } from '../components/ui';
 import type { CourseMessage } from '../types/database';
 
@@ -90,6 +90,9 @@ export function ChatNotificationsProvider({ children }: { children: ReactNode })
     void refreshNotifications();
     if (!user) return;
 
+    // Sincroniza inscrição Web Push automaticamente se o aparelho já tiver permissão concedida
+    void ensurePushSubscription(user.id);
+
     const onUpdated = () => void refreshNotifications();
     window.addEventListener('course-messages-updated', onUpdated);
 
@@ -128,14 +131,12 @@ export function ChatNotificationsProvider({ children }: { children: ReactNode })
             void refreshNotifications();
             window.dispatchEvent(new Event('course-messages-updated'));
             toast('info', 'Você recebeu uma nova resposta do instrutor no chat de dúvidas!');
-            if (document.visibilityState === 'hidden') {
-              void showLocalPushNotification({
-                title: 'Nova resposta do instrutor',
-                body: msg.message.slice(0, 120),
-                route: `/app/curso/${msg.course_id}`,
-                tag: `chat-student-${msg.course_id}`,
-              });
-            }
+            void showLocalPushNotification({
+              title: 'Nova resposta do instrutor',
+              body: msg.message.slice(0, 120),
+              route: `/app/curso/${msg.course_id}#duvidas`,
+              tag: `chat-student-${msg.course_id}`,
+            });
             return;
           }
 
@@ -144,14 +145,12 @@ export function ChatNotificationsProvider({ children }: { children: ReactNode })
             void refreshNotifications();
             window.dispatchEvent(new Event('course-messages-updated'));
             toast('info', 'Nova dúvida recebida de um aluno! Confira em Dúvidas.');
-            if (document.visibilityState === 'hidden') {
-              void showLocalPushNotification({
-                title: 'Nova dúvida de aluno — AD Emas',
-                body: msg.message.slice(0, 120),
-                route: '/admin/duvidas',
-                tag: `chat-admin-${msg.student_id}-${msg.course_id}`,
-              });
-            }
+            void showLocalPushNotification({
+              title: 'Nova dúvida de aluno — AD Emas',
+              body: msg.message.slice(0, 120),
+              route: '/admin/duvidas',
+              tag: `chat-admin-${msg.student_id}-${msg.course_id}`,
+            });
           }
         },
       )
