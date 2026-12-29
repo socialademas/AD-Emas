@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { logActivity } from '../lib/activityLog';
-import type { Course, Lesson, LessonProgress, Module, Profile } from '../types/database';
-import { ReleaseBadge } from './Badges';
+import type { Course, Lesson, LessonProgress, Module, Profile, StudyModality } from '../types/database';
+import { ModalityBadge, ReleaseBadge } from './Badges';
 import { EmptyState, Spinner, useConfirm, useToast } from './ui';
 import { formatDateTime, formatSessionDateTime, whatsappLink } from '../lib/format';
 import { percent } from '../lib/progress';
@@ -26,6 +26,7 @@ interface AdminAttendanceTabProps {
   lessons: Lesson[];
   enrolledProfiles: Profile[];
   courseProgress: LessonProgress[];
+  modalityByUserId?: Map<string, StudyModality | null>;
   initialLessonId?: string | null;
   onGoToContent: () => void;
   onProgressUpdated: (updated: LessonProgress) => void;
@@ -38,6 +39,7 @@ export default function AdminAttendanceTab({
   lessons,
   enrolledProfiles,
   courseProgress,
+  modalityByUserId,
   initialLessonId,
   onGoToContent,
   onProgressUpdated,
@@ -385,6 +387,7 @@ export default function AdminAttendanceTab({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-white">{student.full_name || 'Sem nome'}</span>
+                        {modalityByUserId && <ModalityBadge modality={modalityByUserId.get(student.id)} />}
                         {present ? (
                           <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
                             <CalendarCheck2 className="h-3 w-3" /> Presente

@@ -1,7 +1,14 @@
 export type Role = 'student' | 'editor' | 'admin' | 'super_admin';
 export type ReleaseMode = 'locked' | 'unlocked' | 'scheduled';
 export type LessonType = 'online' | 'in_person';
+export type StudyModality = 'presencial' | 'online' | 'hibrido';
 export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
+
+export const STUDY_MODALITY_OPTIONS: { value: StudyModality; label: string }[] = [
+  { value: 'presencial', label: 'Presencial' },
+  { value: 'online', label: 'Online' },
+  { value: 'hibrido', label: 'Híbrido' },
+];
 export type EducationLevel = 'nenhum' | 'fundamental' | 'medio' | 'superior';
 export type ComputerKnowledgeLevel = 'nenhum' | 'basico' | 'intermediario' | 'avancado';
 
@@ -54,6 +61,7 @@ export interface Enrollment {
   user_id: string;
   course_id: string;
   status: EnrollmentStatus;
+  study_modality?: StudyModality | null;
   requested_at: string;
   reviewed_at: string | null;
   reviewed_by: string | null;

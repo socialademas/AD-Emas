@@ -33,6 +33,7 @@ import {
 } from '../../types/database';
 import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
+import { ModalityBadge, resolveStudentOverallModality, type ModalityDisplayKey } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
 import {
   computerKnowledgeLabel,
@@ -42,6 +43,7 @@ import {
   isValidPhone,
   maskBirthDate,
   maskPhone,
+  studyModalityLabel,
   validateBirthDate,
   whatsappLink,
 } from '../../lib/format';
@@ -78,6 +80,7 @@ export default function AdminStudentsPage() {
   const [courseFilter, setCourseFilter] = useState<string>('all'); // 'all' | 'unenrolled' | courseId
   const [memberFilter, setMemberFilter] = useState<'all' | 'members' | 'non_members'>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all'); // 'all' | 'student' | 'admin'
+  const [modalityFilter, setModalityFilter] = useState<'all' | ModalityDisplayKey>('all');
 
   // Modal de edição + matrículas do usuário
   const [selectedUser, setSelectedUser] = useState<Profile | null>(null);
@@ -155,6 +158,22 @@ export default function AdminStudentsPage() {
     return map;
   }, [enrollments]);
 
+  // userId -> modalidade consolidada das matrículas aprovadas
+  const overallModalityByUser = useMemo(() => {
+    const grouped = new Map<string, (Enrollment['study_modality'])[]>();
+    for (const e of enrollments) {
+      if ((e.status ?? 'approved') !== 'approved') continue;
+      const list = grouped.get(e.user_id);
+      if (list) list.push(e.study_modality);
+      else grouped.set(e.user_id, [e.study_modality]);
+    }
+    const result = new Map<string, ModalityDisplayKey>();
+    for (const [uid, mods] of grouped.entries()) {
+      result.set(uid, resolveStudentOverallModality(mods));
+    }
+    return result;
+  }, [enrollments]);
+
   // `${userId}:${courseId}` -> completed lessons count
   const completedCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -190,6 +209,11 @@ export default function AdminStudentsPage() {
       if (courseFilter === 'unenrolled' && userCourses && userCourses.size > 0) return false;
       if (courseFilter !== 'all' && courseFilter !== 'unenrolled' && !userCourses?.has(courseFilter)) return false;
 
+      if (modalityFilter !== 'all') {
+        const mod = overallModalityByUser.get(p.id) ?? 'indefinido';
+        if (mod !== modalityFilter) return false;
+      }
+
       if (!q) return true;
       return (
         p.full_name.toLowerCase().includes(q) ||
@@ -197,7 +221,7 @@ export default function AdminStudentsPage() {
         (p.phone ?? '').toLowerCase().includes(q)
       );
     });
-  }, [profiles, query, courseFilter, memberFilter, roleFilter, enrollmentsByUser]);
+  }, [profiles, query, courseFilter, memberFilter, roleFilter, modalityFilter, enrollmentsByUser, overallModalityByUser]);
 
   /* ---------------------------- AÇÕES ---------------------------- */
 
@@ -372,6 +396,7 @@ export default function AdminStudentsPage() {
         nome: p.full_name || 'Sem nome',
         email: p.email || '—',
         telefone: p.phone || '—',
+        modalidade: studyModalityLabel(overallModalityByUser.get(p.id)),
         nascimento: isoDateToBr(p.birth_date) || '—',
         escolaridade: educationLevelLabel(p.education_level),
         informatica: computerKnowledgeLabel(p.computer_knowledge_level),
@@ -454,7 +479,7 @@ export default function AdminStudentsPage() {
       {error && <Alert className="mb-6">{error}</Alert>}
 
       {/* Filtros */}
-      <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_210px_190px_175px]">
+      <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_195px_175px_175px_165px]">
         <div className="relative sm:col-span-2 lg:col-span-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -478,6 +503,19 @@ export default function AdminStudentsPage() {
               Curso: {c.title}
             </option>
           ))}
+        </select>
+        <select
+          className="input"
+          aria-label="Filtrar por modalidade"
+          value={modalityFilter}
+          onChange={(e) => setModalityFilter(e.target.value as 'all' | ModalityDisplayKey)}
+        >
+          <option value="all">Todas modalidades</option>
+          <option value="presencial">Presencial</option>
+          <option value="online">Online</option>
+          <option value="hibrido">Híbrido</option>
+          <option value="mista">Mista</option>
+          <option value="indefinido">Sem modalidade</option>
         </select>
         <select
           className="input"
@@ -526,6 +564,7 @@ export default function AdminStudentsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
+                      {enrolledIds.length > 0 && <ModalityBadge modality={overallModalityByUser.get(p.id)} />}
                       {p.role !== 'student' && (
                         <span className={`badge ${roleBadgeClass(p.role)}`}>
                           <ShieldCheck className="h-3 w-3" /> {roleLabel(p.role)}
@@ -692,6 +731,7 @@ export default function AdminStudentsPage() {
                         <td className="px-4 py-4">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold">{p.full_name || 'Sem nome'}</span>
+                            {enrolledIds.length > 0 && <ModalityBadge modality={overallModalityByUser.get(p.id)} />}
                             {p.role !== 'student' && (
                               <span className={`badge ${roleBadgeClass(p.role)}`}>
                                 <ShieldCheck className="h-3 w-3" /> {roleLabel(p.role)}

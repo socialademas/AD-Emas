@@ -34,14 +34,15 @@ import { useAuth } from '../../contexts/AuthContext';
 import { canManageCourseExams, canManageCourseStudents } from '../../lib/permissions';
 import { exportStudentsExcel, exportStudentsPdf, type StudentExportRow } from '../../lib/exportReports';
 import { logActivity } from '../../lib/activityLog';
-import type { Course, Enrollment, Lesson, LessonProgress, LessonType, Module, Profile, ReleaseMode } from '../../types/database';
+import type { Course, Enrollment, Lesson, LessonProgress, LessonType, Module, Profile, ReleaseMode, StudyModality } from '../../types/database';
+import { STUDY_MODALITY_OPTIONS } from '../../types/database';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
 import AdminCourseExamTab from '../../components/AdminCourseExamTab';
 import AdminAttendanceTab from '../../components/AdminAttendanceTab';
-import { HiddenBadge, LessonTypeBadge, ReleaseBadge } from '../../components/Badges';
+import { HiddenBadge, LessonTypeBadge, ModalityBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
 import {
   computerKnowledgeLabel,
@@ -51,6 +52,7 @@ import {
   isoDateToBr,
   isoToLocalInput,
   localInputToIso,
+  studyModalityLabel,
   whatsappLink,
 } from '../../lib/format';
 import { hasClip, percent, usefulDuration } from '../../lib/progress';
@@ -142,6 +144,8 @@ export default function AdminCourseDetailPage() {
   const [enrollSearch, setEnrollSearch] = useState('');
   const [enrollingId, setEnrollingId] = useState<string | null>(null);
   const [studentFilter, setStudentFilter] = useState('');
+  const [modalityFilter, setModalityFilter] = useState<'all' | StudyModality | 'indefinido'>('all');
+  const [updatingModalityId, setUpdatingModalityId] = useState<string | null>(null);
 
   // Progress adjustment modal
   const [progressTarget, setProgressTarget] = useState<Profile | null>(null);
@@ -500,6 +504,11 @@ export default function AdminCourseDetailPage() {
     return map;
   }, [courseProgress, lessons]);
 
+  const modalityByUserId = useMemo(
+    () => new Map(enrollments.map((e) => [e.user_id, e.study_modality ?? null])),
+    [enrollments],
+  );
+
   const enrolledStudents = useMemo(() => {
     const q = studentFilter.trim().toLowerCase();
     return enrollments
@@ -511,6 +520,11 @@ export default function AdminCourseDetailPage() {
         return { enrollment: e, profile, done, total: lessons.length, percent: pct };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .filter(({ enrollment }) => {
+        if (modalityFilter === 'all') return true;
+        if (modalityFilter === 'indefinido') return !enrollment.study_modality;
+        return enrollment.study_modality === modalityFilter;
+      })
       .filter(({ profile }) => {
         if (!q) return true;
         return (
@@ -519,7 +533,35 @@ export default function AdminCourseDetailPage() {
           (profile.phone ?? '').toLowerCase().includes(q)
         );
       });
-  }, [enrollments, profileMap, completedByUser, lessons.length, studentFilter]);
+  }, [enrollments, profileMap, completedByUser, lessons.length, studentFilter, modalityFilter]);
+
+  const updateEnrollmentModality = async (enrollment: Enrollment, profile: Profile, next: StudyModality | '') => {
+    const nextValue: StudyModality | null = next || null;
+    setUpdatingModalityId(enrollment.id);
+    const { error: err } = await supabase
+      .from('enrollments')
+      .update({ study_modality: nextValue })
+      .eq('id', enrollment.id);
+    setUpdatingModalityId(null);
+    if (err) {
+      toast('error', `Não foi possível alterar a modalidade: ${err.message}`);
+      return;
+    }
+    setEnrollments((prev) =>
+      prev.map((e) => (e.id === enrollment.id ? { ...e, study_modality: nextValue } : e)),
+    );
+    void logActivity({
+      action: 'enrollment.modality_change',
+      entityType: 'enrollments',
+      entityId: enrollment.id,
+      entityLabel: `${profile.full_name} — ${course?.title ?? ''}`,
+      details: {
+        from: studyModalityLabel(enrollment.study_modality),
+        to: studyModalityLabel(nextValue),
+      },
+    });
+    toast('success', `Modalidade de ${profile.full_name} atualizada para ${studyModalityLabel(nextValue)}.`);
+  };
 
   const availableToEnroll = useMemo(() => {
     const q = enrollSearch.trim().toLowerCase();
@@ -580,10 +622,11 @@ export default function AdminCourseDetailPage() {
     if (!course || exportingStudents || enrolledStudents.length === 0) return;
     setExportingStudents(kind);
     try {
-      const rows: StudentExportRow[] = enrolledStudents.map(({ profile, done, total, percent: pct }) => ({
+      const rows: StudentExportRow[] = enrolledStudents.map(({ enrollment, profile, done, total, percent: pct }) => ({
         nome: profile.full_name || 'Sem nome',
         email: profile.email || '—',
         telefone: profile.phone || '—',
+        modalidade: studyModalityLabel(enrollment.study_modality),
         nascimento: isoDateToBr(profile.birth_date) || '—',
         escolaridade: educationLevelLabel(profile.education_level),
         informatica: computerKnowledgeLabel(profile.computer_knowledge_level),
@@ -722,6 +765,7 @@ export default function AdminCourseDetailPage() {
             .filter((p): p is Profile => Boolean(p))
             .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '', 'pt-BR'))}
           courseProgress={courseProgress}
+          modalityByUserId={modalityByUserId}
           initialLessonId={attendanceLessonId}
           onGoToContent={() => setTab('content')}
           onProgressUpdated={(updated) => {
@@ -947,15 +991,29 @@ export default function AdminCourseDetailPage() {
         /* ABA ALUNOS INSCRITOS NO CURSO */
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[240px] max-w-md">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                className="input pl-10"
-                aria-label="Filtrar alunos matriculados neste curso"
-                placeholder="Filtrar por nome, e-mail ou telefone…"
-                value={studentFilter}
-                onChange={(e) => setStudentFilter(e.target.value)}
-              />
+            <div className="flex flex-1 flex-wrap items-center gap-2 min-w-[240px]">
+              <div className="relative flex-1 min-w-[200px] max-w-md">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  className="input pl-10"
+                  aria-label="Filtrar alunos matriculados neste curso"
+                  placeholder="Filtrar por nome, e-mail ou telefone…"
+                  value={studentFilter}
+                  onChange={(e) => setStudentFilter(e.target.value)}
+                />
+              </div>
+              <select
+                className="input w-auto min-w-[165px]"
+                aria-label="Filtrar por modalidade"
+                value={modalityFilter}
+                onChange={(e) => setModalityFilter(e.target.value as 'all' | StudyModality | 'indefinido')}
+              >
+                <option value="all">Todas as modalidades</option>
+                <option value="presencial">Presencial</option>
+                <option value="online">Online</option>
+                <option value="hibrido">Híbrido</option>
+                <option value="indefinido">Sem modalidade</option>
+              </select>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
@@ -998,13 +1056,14 @@ export default function AdminCourseDetailPage() {
             <>
               {/* Mobile: Cards responsivos */}
               <div className="space-y-3 md:hidden">
-                {enrolledStudents.map(({ profile, done, total, percent: pct }) => {
+                {enrolledStudents.map(({ enrollment, profile, done, total, percent: pct }) => {
                   const wa = whatsappLink(profile.phone);
                   return (
                     <div key={profile.id} className="card space-y-3 p-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-semibold">{profile.full_name || 'Sem nome'}</p>
+                          <ModalityBadge modality={enrollment.study_modality} />
                           {profile.is_church_member && (
                             <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
                               Membro da igreja
@@ -1012,6 +1071,27 @@ export default function AdminCourseDetailPage() {
                           )}
                         </div>
                         <p className="truncate text-xs text-slate-400">{profile.email}</p>
+                        <div className="mt-2 flex items-center gap-2">
+                          <label className="text-xs text-slate-400" htmlFor={`mod-mob-${enrollment.id}`}>
+                            Modalidade:
+                          </label>
+                          <select
+                            id={`mod-mob-${enrollment.id}`}
+                            className="input py-1 text-xs"
+                            disabled={updatingModalityId === enrollment.id}
+                            value={enrollment.study_modality ?? ''}
+                            onChange={(e) =>
+                              void updateEnrollmentModality(enrollment, profile, e.target.value as StudyModality | '')
+                            }
+                          >
+                            <option value="">Sem modalidade</option>
+                            {STUDY_MODALITY_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <p className="mt-1 text-xs text-slate-400">
                           Nasc.: {isoDateToBr(profile.birth_date) || '—'} · Esc.: {educationLevelLabel(profile.education_level)} · Inf.:{' '}
                           {computerKnowledgeLabel(profile.computer_knowledge_level)}
@@ -1060,13 +1140,14 @@ export default function AdminCourseDetailPage() {
                     <thead className="border-b border-white/10 bg-navy-950/60 text-xs uppercase tracking-wider text-slate-400">
                       <tr>
                         <th className="px-4 py-3">Aluno</th>
+                        <th className="px-4 py-3">Modalidade</th>
                         <th className="px-4 py-3">Telefone / WhatsApp</th>
                         <th className="px-4 py-3 min-w-[190px]">Progresso no curso</th>
                         <th className="px-4 py-3 text-right">Ações</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/10">
-                      {enrolledStudents.map(({ profile, done, total, percent: pct }) => {
+                      {enrolledStudents.map(({ enrollment, profile, done, total, percent: pct }) => {
                         const wa = whatsappLink(profile.phone);
                         return (
                           <tr key={profile.id} className="hover:bg-white/[0.02]">
@@ -1092,6 +1173,31 @@ export default function AdminCourseDetailPage() {
                                 <span className={profile.course_goal ? 'text-slate-200' : 'italic text-slate-500'}>
                                   {profile.course_goal || 'Não informado'}
                                 </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <div className="flex flex-col items-start gap-1.5">
+                                <ModalityBadge modality={enrollment.study_modality} />
+                                <select
+                                  aria-label={`Alterar modalidade de ${profile.full_name}`}
+                                  className="rounded-lg border border-white/15 bg-navy-950/70 px-2 py-1 text-xs text-slate-200 outline-none focus:border-sky-400"
+                                  disabled={updatingModalityId === enrollment.id}
+                                  value={enrollment.study_modality ?? ''}
+                                  onChange={(e) =>
+                                    void updateEnrollmentModality(
+                                      enrollment,
+                                      profile,
+                                      e.target.value as StudyModality | '',
+                                    )
+                                  }
+                                >
+                                  <option value="">Sem modalidade</option>
+                                  {STUDY_MODALITY_OPTIONS.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                      {o.label}
+                                    </option>
+                                  ))}
+                                </select>
                               </div>
                             </td>
                             <td className="px-4 py-3.5 text-slate-300">

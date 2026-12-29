@@ -1,7 +1,85 @@
-import { CalendarClock, EyeOff, Lock, MapPin, MonitorPlay, Unlock } from 'lucide-react';
-import type { LessonType, ReleaseMode } from '../types/database';
+import { CalendarClock, EyeOff, HelpCircle, Layers, Lock, MapPin, Monitor, MonitorPlay, Unlock } from 'lucide-react';
+import type { LessonType, ReleaseMode, StudyModality } from '../types/database';
 import { formatReleaseDate } from '../lib/format';
 import { isReleased } from '../lib/progress';
+
+export type ModalityDisplayKey = StudyModality | 'mista' | 'indefinido';
+
+const MODALITY_META: Record<
+  ModalityDisplayKey,
+  {
+    label: string;
+    description: string;
+    classes: string;
+    icon: typeof MapPin;
+  }
+> = {
+  presencial: {
+    label: 'Presencial',
+    description: 'Modalidade de matrícula: Presencial (aulas no Templo Central)',
+    classes: 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/40',
+    icon: MapPin,
+  },
+  online: {
+    label: 'Online',
+    description: 'Modalidade de matrícula: Online (acompanhamento pela plataforma)',
+    classes: 'bg-sky-500/15 text-sky-200 ring-1 ring-sky-400/40',
+    icon: Monitor,
+  },
+  hibrido: {
+    label: 'Híbrido',
+    description: 'Modalidade de matrícula: Híbrido (atividades presenciais e online)',
+    classes: 'bg-violet-500/15 text-violet-200 ring-1 ring-violet-400/40',
+    icon: Layers,
+  },
+  mista: {
+    label: 'Mista',
+    description: 'Aluno matriculado em cursos com modalidades diferentes',
+    classes: 'bg-violet-500/15 text-violet-200 ring-1 ring-violet-400/40',
+    icon: Layers,
+  },
+  indefinido: {
+    label: 'Sem modalidade',
+    description: 'Modalidade de matrícula ainda não definida',
+    classes: 'bg-white/5 text-slate-400 ring-1 ring-white/15',
+    icon: HelpCircle,
+  },
+};
+
+/** Resolve a modalidade consolidada quando um aluno possui 0, 1 ou mais matrículas ativas. */
+export function resolveStudentOverallModality(
+  modalities: (StudyModality | null | undefined)[],
+): ModalityDisplayKey {
+  const unique = new Set(modalities.filter((m): m is StudyModality => Boolean(m)));
+  if (unique.size === 0) return 'indefinido';
+  if (unique.size === 1) return [...unique][0];
+  return 'mista';
+}
+
+export function ModalityBadge({
+  modality,
+  size = 'sm',
+}: {
+  modality?: StudyModality | 'mista' | 'indefinido' | null;
+  size?: 'sm' | 'md';
+}) {
+  const key: ModalityDisplayKey =
+    modality && modality in MODALITY_META ? (modality as ModalityDisplayKey) : 'indefinido';
+  const meta = MODALITY_META[key];
+  const Icon = meta.icon;
+  const sizeClass = size === 'md' ? 'px-2.5 py-1 text-xs' : '';
+
+  return (
+    <span
+      className={`badge ${meta.classes} ${sizeClass}`}
+      title={meta.description}
+      aria-label={meta.description}
+    >
+      <Icon className={size === 'md' ? 'h-3.5 w-3.5 shrink-0' : 'h-3 w-3 shrink-0'} />
+      {meta.label}
+    </span>
+  );
+}
 
 export function LessonTypeBadge({ type, showOnline = false }: { type?: LessonType | null; showOnline?: boolean }) {
   if (type === 'in_person') {

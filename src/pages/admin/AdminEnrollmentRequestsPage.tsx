@@ -17,6 +17,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { sendEnrollmentApprovalEmail } from '../../lib/enrollmentEmail';
 import { logActivity } from '../../lib/activityLog';
 import type { Course, Enrollment, EnrollmentStatus, Profile } from '../../types/database';
+import { ModalityBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, useToast } from '../../components/ui';
 import {
   computerKnowledgeLabel,
@@ -404,7 +405,10 @@ export default function AdminEnrollmentRequestsPage() {
                   </div>
 
                   <div className="rounded-xl border border-white/10 bg-navy-950/50 p-3 text-xs">
-                    <p className="text-slate-400">Curso solicitado</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-slate-400">Curso solicitado</p>
+                      <ModalityBadge modality={req.study_modality} />
+                    </div>
                     <Link
                       to={`/admin/cursos/${req.course_id}`}
                       className="mt-0.5 block font-semibold text-sky-300 hover:underline"
@@ -571,6 +575,9 @@ export default function AdminEnrollmentRequestsPage() {
                           >
                             {c?.title || 'Curso removido'}
                           </Link>
+                          <div className="mt-1.5">
+                            <ModalityBadge modality={req.study_modality} />
+                          </div>
                           {c?.instructor_name && (
                             <p className="mt-0.5 text-xs text-slate-400">Instrutor: {c.instructor_name}</p>
                           )}

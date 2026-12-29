@@ -32,6 +32,7 @@ const ACTION_LABELS: Record<string, { label: string; tone: string }> = {
   'enrollment.approve': { label: 'Inscrição aprovada', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30' },
   'enrollment.reject': { label: 'Inscrição recusada', tone: 'bg-red-500/15 text-red-300 ring-red-500/30' },
   'enrollment.delete': { label: 'Matrícula removida', tone: 'bg-red-500/15 text-red-300 ring-red-500/30' },
+  'enrollment.modality_change': { label: 'Modalidade alterada', tone: 'bg-violet-500/15 text-violet-200 ring-violet-400/35' },
   'enrollment.email_sent': { label: 'E-mail de aprovação enviado', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30' },
   'enrollment.email_failed': { label: 'Falha no envio de e-mail', tone: 'bg-amber-500/15 text-amber-200 ring-amber-400/35' },
   'exam.insert': { label: 'Prova criada', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30' },

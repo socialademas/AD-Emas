@@ -207,6 +207,17 @@ export function computerKnowledgeLabel(value: string | null | undefined): string
   return (value && COMP_LABELS[value]) || '—';
 }
 
+const MODALITY_LABELS: Record<string, string> = {
+  presencial: 'Presencial',
+  online: 'Online',
+  hibrido: 'Híbrido',
+  mista: 'Mista',
+};
+
+export function studyModalityLabel(value: string | null | undefined): string {
+  return (value && MODALITY_LABELS[value]) || 'Sem modalidade';
+}
+
 /** Normaliza o "Objetivo com o curso": apara espaços, limita a 300 caracteres e converte vazio em null. */
 export function normalizeCourseGoal(value: string | null | undefined, max = 300): string | null {
   const trimmed = (value ?? '').trim().slice(0, max).trim();

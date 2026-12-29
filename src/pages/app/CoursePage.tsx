@@ -10,6 +10,8 @@ import {
   GraduationCap,
   Layers,
   Lock,
+  MapPin,
+  Monitor,
   PlayCircle,
   RotateCcw,
   Send,
@@ -18,7 +20,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useCourseData } from '../../hooks/useCourseData';
 import { useAuth } from '../../contexts/AuthContext';
-import type { CourseExam, Enrollment, ExamAttempt } from '../../types/database';
+import type { CourseExam, Enrollment, ExamAttempt, StudyModality } from '../../types/database';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import CourseChatBox from '../../components/CourseChatBox';
@@ -34,6 +36,7 @@ export default function CoursePage() {
   const { course, publicCourse, enrollment, setEnrollment, modules, progressMap, totals, loading, error, reload } =
     useCourseData(courseId);
   const [submitting, setSubmitting] = useState(false);
+  const [selectedModality, setSelectedModality] = useState<StudyModality>('presencial');
   const [courseExam, setCourseExam] = useState<CourseExam | null>(null);
   const [bestExamAttempt, setBestExamAttempt] = useState<ExamAttempt | null>(null);
 
@@ -92,7 +95,12 @@ export default function CoursePage() {
       } else {
         const { data, error: insErr } = await supabase
           .from('enrollments')
-          .insert({ user_id: user.id, course_id: publicCourse.id, status: 'pending' })
+          .insert({
+            user_id: user.id,
+            course_id: publicCourse.id,
+            status: 'pending',
+            study_modality: selectedModality,
+          })
           .select()
           .single();
         if (insErr) {
@@ -189,8 +197,51 @@ export default function CoursePage() {
                 {status === null && (
                   <>
                     <p className="text-sm text-slate-300">
-                      Você ainda não está matriculado neste curso. Envie uma solicitação para a administração liberar seu acesso aos módulos e aulas.
+                      Você ainda não está matriculado neste curso. Escolha a modalidade desejada e envie uma solicitação para a administração liberar seu acesso.
                     </p>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {(
+                        [
+                          {
+                            value: 'presencial',
+                            label: 'Presencial',
+                            desc: 'Aulas no Templo Central + apoio online',
+                            icon: MapPin,
+                            activeClasses: 'border-amber-400/60 bg-amber-500/15 text-amber-100',
+                            iconColor: 'text-amber-300',
+                          },
+                          {
+                            value: 'online',
+                            label: 'Online',
+                            desc: 'Acompanhamento 100% pela plataforma',
+                            icon: Monitor,
+                            activeClasses: 'border-sky-400/60 bg-sky-500/15 text-sky-100',
+                            iconColor: 'text-sky-300',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = selectedModality === opt.value;
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setSelectedModality(opt.value)}
+                            className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-colors ${
+                              active
+                                ? opt.activeClasses
+                                : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${opt.iconColor}`} />
+                            <div>
+                              <p className="text-sm font-semibold">{opt.label}</p>
+                              <p className="text-xs text-slate-400">{opt.desc}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"

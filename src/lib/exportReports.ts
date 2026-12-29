@@ -4,6 +4,7 @@ export interface StudentExportRow {
   nome: string;
   email: string;
   telefone: string;
+  modalidade?: string;
   nascimento: string;
   escolaridade: string;
   informatica: string;
@@ -29,6 +30,7 @@ function buildRowsForTable(rows: StudentExportRow[], includeRoleAndStatus: boole
         'Nome completo',
         'E-mail',
         'Telefone / WhatsApp',
+        'Modalidade',
         'Nascimento',
         'Escolaridade',
         'Informática',
@@ -43,6 +45,7 @@ function buildRowsForTable(rows: StudentExportRow[], includeRoleAndStatus: boole
         r.nome,
         r.email,
         r.telefone,
+        r.modalidade ?? 'Sem modalidade',
         r.nascimento,
         r.escolaridade,
         r.informatica,
@@ -61,6 +64,7 @@ function buildRowsForTable(rows: StudentExportRow[], includeRoleAndStatus: boole
       'Nome completo',
       'E-mail',
       'Telefone / WhatsApp',
+      'Modalidade',
       'Nascimento',
       'Escolaridade',
       'Informática',
@@ -72,6 +76,7 @@ function buildRowsForTable(rows: StudentExportRow[], includeRoleAndStatus: boole
       r.nome,
       r.email,
       r.telefone,
+      r.modalidade ?? 'Sem modalidade',
       r.nascimento,
       r.escolaridade,
       r.informatica,

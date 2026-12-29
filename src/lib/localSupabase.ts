@@ -17,6 +17,7 @@ import type {
   Profile,
   ReleaseMode,
   Role,
+  StudyModality,
 } from '../types/database';
 
 const STORAGE_KEY = 'ad_emas_local_db_v1';
@@ -962,11 +963,15 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         if (exists) {
           return { data: null, error: { message: 'Já existe uma solicitação ou matrícula para este curso.', code: '23505' } };
         }
+        const rawModality = raw.study_modality as StudyModality | null | undefined;
+        const cleanModality: StudyModality | null =
+          rawModality === 'presencial' || rawModality === 'online' || rawModality === 'hibrido' ? rawModality : null;
         const row: Enrollment = {
           id: uuid(),
           user_id: targetUserId,
           course_id: targetCourseId,
           status: targetStatus,
+          study_modality: cleanModality,
           requested_at: (raw.requested_at as string | undefined) ?? nowIso,
           reviewed_at: (raw.reviewed_at as string | null | undefined) ?? (isAdmin && targetStatus === 'approved' ? nowIso : null),
           reviewed_by: (raw.reviewed_by as string | null | undefined) ?? (isAdmin && targetStatus === 'approved' ? uid : null),
