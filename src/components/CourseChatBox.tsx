@@ -24,6 +24,7 @@ interface CourseChatBoxProps {
   currentLessonId?: string | null;
   currentLessonTitle?: string | null;
   lessons?: Pick<LessonOutline, 'id' | 'title'>[];
+  className?: string;
 }
 
 export default function CourseChatBox({
@@ -33,6 +34,7 @@ export default function CourseChatBox({
   currentLessonId = null,
   currentLessonTitle = null,
   lessons = [],
+  className = 'mt-4',
 }: CourseChatBoxProps) {
   const toast = useToast();
   const { markThreadAsRead } = useChatNotifications();
@@ -143,7 +145,7 @@ export default function CourseChatBox({
   const instructorLabel = instructorName?.trim() || 'Instrutor / Coordenação';
 
   return (
-    <section id="duvidas" className="card mt-4 scroll-mt-24 p-5" aria-labelledby="course-chat-heading">
+    <section id="duvidas" className={`card scroll-mt-24 p-5 ${className}`} aria-labelledby="course-chat-heading">
       {/* Cabeçalho */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -220,9 +222,12 @@ export default function CourseChatBox({
                   </div>
 
                   {lessonTag && (
-                    <div className="mb-1.5 inline-flex items-center gap-1 rounded-md bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">
+                    <div
+                      className="mb-1.5 inline-flex max-w-full items-center gap-1 rounded-md bg-white/5 px-2 py-0.5 text-[11px] text-slate-300"
+                      title={lessonTag}
+                    >
                       <BookOpen className="h-3 w-3 shrink-0 text-sky-300" />
-                      <span className="truncate">{lessonTag}</span>
+                      <span className="min-w-0 truncate">{lessonTag}</span>
                     </div>
                   )}
 
@@ -244,9 +249,13 @@ export default function CourseChatBox({
       {/* Formulário de envio */}
       <form onSubmit={handleSend} className="mt-3 space-y-2.5">
         {currentLessonTitle && (
-          <p className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-            <BookOpen className="h-3.5 w-3.5 text-sky-400" />
-            Pergunta vinculada à aula: <strong className="text-slate-200">{currentLessonTitle}</strong>
+          <p
+            className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-slate-400"
+            title={currentLessonTitle}
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <span className="shrink-0">Aula:</span>
+            <strong className="min-w-0 truncate text-slate-200">{currentLessonTitle}</strong>
           </p>
         )}
 

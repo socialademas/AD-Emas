@@ -288,6 +288,27 @@ export default function LessonPage() {
     );
 
   const basePath = `/app/curso/${course.id}/modulo/${mod.id}`;
+  const showNotesInSidebar = Boolean(user && lesson && canOpen && !isAbsenceLocked && !lessonLoading);
+
+  const moduleLessonsCard = (
+    <div className="card p-4 sm:p-5">
+      <p className="text-xs font-semibold uppercase tracking-wider text-sky-300">Aulas do módulo</p>
+      <h2 className="mt-0.5 font-bold">{mod.title}</h2>
+      <ProgressBar className="mt-3" size="sm" value={mod.percent} label={`${mod.completed}/${mod.total} concluídas`} />
+      <div className={`mt-4 pr-1 ${showNotesInSidebar ? '' : 'lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain'}`}>
+        <LessonList
+          lessons={mod.lessons}
+          progressMap={progressMap}
+          basePath={basePath}
+          isAdmin={isAdmin}
+          activeId={lessonId}
+          compact={!showNotesInSidebar}
+          absenceLockedIds={absenceLock.lockedLessonIds}
+          onAbsenceLockedClick={(l) => setAbsenceModalLesson(l)}
+        />
+      </div>
+    </div>
+  );
 
   return (
     <div className="animate-fade-up">
@@ -300,7 +321,7 @@ export default function LessonPage() {
         ]}
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
           {isAbsenceLocked ? (
             <div className="card grid aspect-video place-items-center border-red-400/35 bg-red-500/[0.06] p-6 text-center">
@@ -682,18 +703,7 @@ export default function LessonPage() {
                 </a>
               )}
 
-              {user && <LessonNotes lessonId={lesson.id} userId={user.id} />}
-
-              {user && (
-                <CourseChatBox
-                  courseId={course.id}
-                  studentId={user.id}
-                  instructorName={course.instructor_name}
-                  currentLessonId={lesson.id}
-                  currentLessonTitle={lesson.title}
-                  lessons={flatLessons}
-                />
-              )}
+              <div className="mt-4">{moduleLessonsCard}</div>
 
               <div className="mt-6 flex flex-wrap justify-between gap-3">
                 {prevLesson ? (
@@ -726,24 +736,28 @@ export default function LessonPage() {
           )}
         </div>
 
-        <aside className="lg:sticky lg:top-24 lg:self-start">
-          <div className="card p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-sky-300">Aulas do módulo</p>
-            <h2 className="mt-0.5 font-bold">{mod.title}</h2>
-            <ProgressBar className="mt-3" size="sm" value={mod.percent} label={`${mod.completed}/${mod.total} concluídas`} />
-            <div className="mt-4 pr-1 lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain">
-              <LessonList
-                lessons={mod.lessons}
-                progressMap={progressMap}
-                basePath={basePath}
-                isAdmin={isAdmin}
-                activeId={lessonId}
-                compact
-                absenceLockedIds={absenceLock.lockedLessonIds}
-                onAbsenceLockedClick={(l) => setAbsenceModalLesson(l)}
+        <aside className="lg:self-start">
+          {showNotesInSidebar && user && lesson ? (
+            <div className="space-y-4">
+              <LessonNotes
+                lessonId={lesson.id}
+                userId={user.id}
+                className="mt-0"
+                textareaClassName="min-h-[200px] lg:min-h-[220px]"
+              />
+              <CourseChatBox
+                courseId={course.id}
+                studentId={user.id}
+                instructorName={course.instructor_name}
+                currentLessonId={lesson.id}
+                currentLessonTitle={lesson.title}
+                lessons={flatLessons}
+                className="mt-0"
               />
             </div>
-          </div>
+          ) : (
+            moduleLessonsCard
+          )}
         </aside>
       </div>
 

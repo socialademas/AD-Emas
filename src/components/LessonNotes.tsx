@@ -17,9 +17,16 @@ function formatTime(iso: string): string {
 interface LessonNotesProps {
   lessonId: string;
   userId: string;
+  className?: string;
+  textareaClassName?: string;
 }
 
-export default function LessonNotes({ lessonId, userId }: LessonNotesProps) {
+export default function LessonNotes({
+  lessonId,
+  userId,
+  className = 'mt-4',
+  textareaClassName = 'min-h-[140px]',
+}: LessonNotesProps) {
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -218,7 +225,7 @@ export default function LessonNotes({ lessonId, userId }: LessonNotesProps) {
   };
 
   return (
-    <section className="card mt-4 p-5" aria-labelledby="lesson-notes-heading">
+    <section className={`card p-5 ${className}`} aria-labelledby="lesson-notes-heading">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <NotebookPen className="h-4 w-4 text-sky-400" />
@@ -266,7 +273,7 @@ export default function LessonNotes({ lessonId, userId }: LessonNotesProps) {
           </label>
           <textarea
             id="lesson-notes-textarea"
-            className="input min-h-[140px] resize-y leading-relaxed"
+            className={`input resize-y leading-relaxed ${textareaClassName}`}
             placeholder="Escreva aqui seus resumos, dúvidas, atalhos ou pontos importantes desta aula… Tudo é salvo automaticamente na sua conta."
             value={content}
             maxLength={LESSON_NOTE_MAX_LENGTH}
