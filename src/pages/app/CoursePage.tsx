@@ -27,6 +27,7 @@ import Breadcrumbs from '../../components/Breadcrumbs';
 import CourseChatBox from '../../components/CourseChatBox';
 import AbsenceLockModal from '../../components/AbsenceLockModal';
 import TypingGameSection from '../../components/TypingGameSection';
+import GamesAnnouncementModal, { isGamesAnnouncementActive } from '../../components/GamesAnnouncementModal';
 import { CourseStatusBadge, HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { ABSENCE_LOCK_MESSAGE, lessonStatus } from '../../lib/progress';
@@ -41,8 +42,18 @@ export default function CoursePage() {
   const [submitting, setSubmitting] = useState(false);
   const [selectedModality, setSelectedModality] = useState<StudyModality>('presencial');
   const [blockedModalLesson, setBlockedModalLesson] = useState<LessonOutline | null>(null);
+  const [showGamesAnnouncement, setShowGamesAnnouncement] = useState(false);
   const [courseExam, setCourseExam] = useState<CourseExam | null>(null);
   const [bestExamAttempt, setBestExamAttempt] = useState<ExamAttempt | null>(null);
+
+  // Exibe a janela de novidades dos jogos ao entrar no curso de Informática (até 06/01/2027)
+  useEffect(() => {
+    if (course && isGamesAnnouncementActive(course.title)) {
+      setShowGamesAnnouncement(true);
+    } else {
+      setShowGamesAnnouncement(false);
+    }
+  }, [course?.id, course?.title]);
 
   useEffect(() => {
     if (!course || !user) {
@@ -524,6 +535,16 @@ export default function CoursePage() {
       </div>
 
       <TypingGameSection courseId={course.id} userId={user?.id} />
+
+      <GamesAnnouncementModal
+        open={showGamesAnnouncement}
+        onClose={() => setShowGamesAnnouncement(false)}
+        onGoToGames={() => {
+          window.setTimeout(() => {
+            document.getElementById('typing-game-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 80);
+        }}
+      />
 
       {user && (
         <AbsenceLockModal
