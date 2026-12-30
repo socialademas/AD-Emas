@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import type { Course } from '../types/database';
-import { HiddenBadge } from './Badges';
+import { CourseStatusBadge, HiddenBadge } from './Badges';
 import { assetUrl } from '../lib/format';
 
 interface CoursesMarqueeProps {
@@ -27,16 +27,14 @@ export default function CoursesMarquee({ courses, loading }: CoursesMarqueeProps
   };
 
   const renderCard = (course: Course, isHorizontal: boolean) => {
-    const isOpen = !course.is_hidden;
     const coverSrc = assetUrl(course.thumbnail_url);
 
     return (
       <Link
         key={course.id}
         to={`/curso/${course.id}`}
-        className={`group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/75 backdrop-blur-md transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-1 hover:border-[#00B8FF]/60 hover:bg-slate-900/90 hover:shadow-xl hover:shadow-[#00B8FF]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00B8FF] ${
-          isHorizontal ? 'w-[300px] shrink-0 snap-start sm:w-[350px]' : 'w-full'
-        }`}
+        className={`group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/75 backdrop-blur-md transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-1 hover:border-[#00B8FF]/60 hover:bg-slate-900/90 hover:shadow-xl hover:shadow-[#00B8FF]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00B8FF] ${isHorizontal ? 'w-[300px] shrink-0 snap-start sm:w-[350px]' : 'w-full'
+          }`}
       >
         {/* Capa do curso */}
         <div className="relative aspect-video w-full overflow-hidden bg-slate-950/80">
@@ -60,16 +58,7 @@ export default function CoursesMarquee({ courses, loading }: CoursesMarqueeProps
 
           {/* Badges sobre a capa */}
           <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
-            {isOpen ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00B8FF]/45 bg-slate-950/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#38bdf8] backdrop-blur-md">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#00B8FF]" />
-                Inscrições Abertas
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 backdrop-blur-md">
-                Em breve
-              </span>
-            )}
+            <CourseStatusBadge status={course.enrollment_status} backdrop />
           </div>
 
           {course.is_hidden && (

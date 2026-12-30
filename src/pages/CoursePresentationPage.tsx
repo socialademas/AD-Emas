@@ -23,7 +23,7 @@ import { useAuth } from '../contexts/AuthContext';
 import type { Course, Module } from '../types/database';
 import Logo from '../components/Logo';
 import Footer from '../components/Footer';
-import { HiddenBadge } from '../components/Badges';
+import { CourseStatusBadge, HiddenBadge } from '../components/Badges';
 import { Alert, EmptyState } from '../components/ui';
 import { assetUrl, isUuid } from '../lib/format';
 
@@ -270,6 +270,7 @@ export default function CoursePresentationPage() {
                     <Sparkles className="h-3.5 w-3.5" />
                     {INSTITUICAO}
                   </span>
+                  <CourseStatusBadge status={course.enrollment_status} />
                   {course.is_hidden && <HiddenBadge />}
                 </div>
 

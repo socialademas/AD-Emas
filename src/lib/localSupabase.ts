@@ -3,6 +3,7 @@ import type {
   ActivityLog,
   ComputerKnowledgeLevel,
   Course,
+  CourseEnrollmentStatus,
   CourseExam,
   CourseMessage,
   EducationLevel,
@@ -894,6 +895,10 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           description: (raw.description as string | null) ?? null,
           instructor_name: (raw.instructor_name as string | null) ?? null,
           thumbnail_url: (raw.thumbnail_url as string | null) ?? null,
+          enrollment_status:
+            raw.enrollment_status === 'soon' || raw.enrollment_status === 'closed'
+              ? (raw.enrollment_status as CourseEnrollmentStatus)
+              : 'open',
           is_hidden: Boolean(raw.is_hidden ?? false),
           created_at: nowIso,
         };
@@ -956,6 +961,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           const targetCourse = db.courses.find((c) => c.id === targetCourseId);
           if (!targetCourse || targetCourse.is_hidden) {
             return { data: null, error: { message: 'Curso indisponível para solicitação.' } };
+          }
+          if (targetCourse.enrollment_status === 'closed') {
+            return { data: null, error: { message: 'As inscrições para este curso estão encerradas.' } };
+          }
+          if (targetCourse.enrollment_status === 'soon') {
+            return { data: null, error: { message: 'As inscrições para este curso abrirão em breve.' } };
           }
         }
 

@@ -2,7 +2,14 @@ export type Role = 'student' | 'editor' | 'admin' | 'super_admin';
 export type ReleaseMode = 'locked' | 'unlocked' | 'scheduled';
 export type LessonType = 'online' | 'in_person';
 export type StudyModality = 'presencial' | 'online' | 'hibrido';
+export type CourseEnrollmentStatus = 'open' | 'soon' | 'closed';
 export type EnrollmentStatus = 'pending' | 'approved' | 'rejected';
+
+export const COURSE_ENROLLMENT_STATUS_OPTIONS: { value: CourseEnrollmentStatus; label: string }[] = [
+  { value: 'open', label: 'Inscrições Abertas' },
+  { value: 'soon', label: 'Inscrições em Breve' },
+  { value: 'closed', label: 'Inscrições Encerradas' },
+];
 
 export const STUDY_MODALITY_OPTIONS: { value: StudyModality; label: string }[] = [
   { value: 'presencial', label: 'Presencial' },
@@ -52,6 +59,7 @@ export interface Course {
   description: string | null;
   instructor_name: string | null;
   thumbnail_url: string | null;
+  enrollment_status?: CourseEnrollmentStatus;
   is_hidden: boolean;
   created_at: string;
 }

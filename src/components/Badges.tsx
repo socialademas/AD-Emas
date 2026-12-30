@@ -1,5 +1,5 @@
-import { CalendarClock, EyeOff, HelpCircle, Layers, Lock, MapPin, Monitor, MonitorPlay, Unlock } from 'lucide-react';
-import type { LessonType, ReleaseMode, StudyModality } from '../types/database';
+import { CalendarClock, Clock, EyeOff, HelpCircle, Layers, Lock, MapPin, Monitor, MonitorPlay, Unlock } from 'lucide-react';
+import type { CourseEnrollmentStatus, LessonType, ReleaseMode, StudyModality } from '../types/database';
 import { formatReleaseDate } from '../lib/format';
 import { isReleased } from '../lib/progress';
 
@@ -77,6 +77,49 @@ export function ModalityBadge({
     >
       <Icon className={size === 'md' ? 'h-3.5 w-3.5 shrink-0' : 'h-3 w-3 shrink-0'} />
       {meta.label}
+    </span>
+  );
+}
+
+export function CourseStatusBadge({
+  status,
+  backdrop = false,
+}: {
+  status?: CourseEnrollmentStatus | null;
+  backdrop?: boolean;
+}) {
+  const s: CourseEnrollmentStatus = status === 'soon' || status === 'closed' ? status : 'open';
+  const bgExtra = backdrop ? 'backdrop-blur-md ' : '';
+
+  if (s === 'closed') {
+    return (
+      <span
+        className={`badge ${bgExtra}border border-red-400/40 bg-red-500/20 text-red-200`}
+        aria-label="Status do curso: Inscrições Encerradas"
+      >
+        <Lock className="h-3 w-3 shrink-0" /> Inscrições Encerradas
+      </span>
+    );
+  }
+
+  if (s === 'soon') {
+    return (
+      <span
+        className={`badge ${bgExtra}border border-amber-400/40 bg-amber-500/20 text-amber-200`}
+        aria-label="Status do curso: Inscrições em Breve"
+      >
+        <Clock className="h-3 w-3 shrink-0" /> Inscrições em Breve
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`badge ${bgExtra}border border-[#00B8FF]/45 bg-[#00B8FF]/15 text-[#38bdf8]`}
+      aria-label="Status do curso: Inscrições Abertas"
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#00B8FF]" />
+      Inscrições Abertas
     </span>
   );
 }

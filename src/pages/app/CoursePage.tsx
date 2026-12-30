@@ -24,7 +24,7 @@ import type { CourseExam, Enrollment, ExamAttempt, StudyModality } from '../../t
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import CourseChatBox from '../../components/CourseChatBox';
-import { HiddenBadge } from '../../components/Badges';
+import { CourseStatusBadge, HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { lessonStatus } from '../../lib/progress';
 import { assetUrl } from '../../lib/format';
@@ -145,6 +145,9 @@ export default function CoursePage() {
               </div>
             )}
             <div className="flex flex-col p-5 sm:p-6">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <CourseStatusBadge status={publicCourse.enrollment_status} />
+              </div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{publicCourse.title}</h1>
               {publicCourse.description && <p className="mt-2 text-slate-300">{publicCourse.description}</p>}
               {publicCourse.instructor_name && (
@@ -194,7 +197,39 @@ export default function CoursePage() {
                   </>
                 )}
 
-                {status === null && (
+                {status === null && (publicCourse.enrollment_status ?? 'open') === 'closed' && (
+                  <>
+                    <Alert type="error">
+                      <strong>Inscrições encerradas:</strong> as vagas para esta turma foram encerradas no momento.
+                    </Alert>
+                    <div className="flex flex-wrap gap-2">
+                      <Link to="/app" className="btn-secondary">
+                        Voltar para Meus Cursos
+                      </Link>
+                      <Link to={`/curso/${publicCourse.id}`} className="btn-ghost">
+                        Ver apresentação pública
+                      </Link>
+                    </div>
+                  </>
+                )}
+
+                {status === null && (publicCourse.enrollment_status ?? 'open') === 'soon' && (
+                  <>
+                    <Alert type="warning">
+                      <strong>Inscrições em breve:</strong> as inscrições para este curso serão abertas em breve.
+                    </Alert>
+                    <div className="flex flex-wrap gap-2">
+                      <Link to="/app" className="btn-secondary">
+                        Voltar para Meus Cursos
+                      </Link>
+                      <Link to={`/curso/${publicCourse.id}`} className="btn-ghost">
+                        Ver apresentação pública
+                      </Link>
+                    </div>
+                  </>
+                )}
+
+                {status === null && (publicCourse.enrollment_status ?? 'open') === 'open' && (
                   <>
                     <p className="text-sm text-slate-300">
                       Você ainda não está matriculado neste curso. Escolha a modalidade desejada e envie uma solicitação para a administração liberar seu acesso.

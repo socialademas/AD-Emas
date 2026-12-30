@@ -42,7 +42,7 @@ import ProgressBar from '../../components/ProgressBar';
 import StudentProgressModal from '../../components/StudentProgressModal';
 import AdminCourseExamTab from '../../components/AdminCourseExamTab';
 import AdminAttendanceTab from '../../components/AdminAttendanceTab';
-import { HiddenBadge, LessonTypeBadge, ModalityBadge, ReleaseBadge } from '../../components/Badges';
+import { CourseStatusBadge, HiddenBadge, LessonTypeBadge, ModalityBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
 import {
   computerKnowledgeLabel,
@@ -690,6 +690,7 @@ export default function AdminCourseDetailPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{course.title}</h1>
+            <CourseStatusBadge status={course.enrollment_status} />
             {course.is_hidden && <HiddenBadge />}
           </div>
           <p className="mt-1 text-sm text-slate-400">

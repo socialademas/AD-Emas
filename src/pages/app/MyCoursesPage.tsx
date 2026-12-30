@@ -7,6 +7,7 @@ import {
   Clock,
   GraduationCap,
   Hourglass,
+  Lock,
   MessageSquare,
   RotateCcw,
   Send,
@@ -18,7 +19,7 @@ import { useChatNotifications } from '../../contexts/ChatNotificationsContext';
 import type { Course, Enrollment, LessonOutline } from '../../types/database';
 import { fetchUserProgress } from '../../hooks/useCourseData';
 import ProgressBar from '../../components/ProgressBar';
-import { HiddenBadge } from '../../components/Badges';
+import { CourseStatusBadge, HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
 import { percent } from '../../lib/progress';
 import { assetUrl } from '../../lib/format';
@@ -272,6 +273,7 @@ export default function MyCoursesPage() {
                           </div>
                         )}
                         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                          <CourseStatusBadge status={c.enrollment_status} backdrop />
                           {status === 'pending' && (
                             <span className="badge bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40 backdrop-blur">
                               <Clock className="h-3 w-3" /> Aguardando aprovação
@@ -326,17 +328,34 @@ export default function MyCoursesPage() {
                             </>
                           )}
 
-                          {status === null && (
-                            <button
-                              type="button"
-                              className="btn-primary w-full"
-                              disabled={busy}
-                              onClick={() => void requestEnrollment(c)}
-                            >
-                              {busy ? <Spinner className="h-4 w-4 text-current" /> : <Send className="h-4 w-4" />}
-                              Solicitar inscrição
-                            </button>
-                          )}
+                          {status === null &&
+                            ((c.enrollment_status ?? 'open') === 'closed' ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-red-400/30 bg-red-500/15 px-4 py-2.5 text-center text-xs font-semibold text-red-200"
+                              >
+                                <Lock className="h-4 w-4 shrink-0" /> Inscrições encerradas
+                              </button>
+                            ) : (c.enrollment_status ?? 'open') === 'soon' ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/15 px-4 py-2.5 text-center text-xs font-semibold text-amber-200"
+                              >
+                                <Clock className="h-4 w-4 shrink-0" /> Inscrições em breve
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-primary w-full"
+                                disabled={busy}
+                                onClick={() => void requestEnrollment(c)}
+                              >
+                                {busy ? <Spinner className="h-4 w-4 text-current" /> : <Send className="h-4 w-4" />}
+                                Solicitar inscrição
+                              </button>
+                            ))}
 
                           <Link to={`/app/curso/${c.id}`} className="btn-ghost btn-sm w-full text-slate-300">
                             Ver detalhes do curso <ChevronRight className="h-3.5 w-3.5" />

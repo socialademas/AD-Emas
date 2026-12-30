@@ -52,7 +52,7 @@ export default function HomePage() {
       try {
         let query = supabase
           .from('courses')
-          .select('id, title, description, instructor_name, thumbnail_url, is_hidden, created_at')
+          .select('id, title, description, instructor_name, thumbnail_url, enrollment_status, is_hidden, created_at')
           .order('created_at', { ascending: true });
 
         if (!isAdmin) {

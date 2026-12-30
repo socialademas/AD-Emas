@@ -4,8 +4,9 @@ import { BookOpen, Eye, EyeOff, GraduationCap, Layers, Pencil, Plus, Settings2, 
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { canManageCourseStudents } from '../../lib/permissions';
-import type { Course } from '../../types/database';
-import { HiddenBadge } from '../../components/Badges';
+import type { Course, CourseEnrollmentStatus } from '../../types/database';
+import { COURSE_ENROLLMENT_STATUS_OPTIONS } from '../../types/database';
+import { CourseStatusBadge, HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, Modal, PageLoader, Spinner, Toggle, useConfirm, useToast } from '../../components/ui';
 import { assetUrl } from '../../lib/format';
 
@@ -20,6 +21,7 @@ interface CourseForm {
   description: string;
   instructor_name: string;
   thumbnail_url: string;
+  enrollment_status: CourseEnrollmentStatus;
   is_hidden: boolean;
 }
 
@@ -28,6 +30,7 @@ const EMPTY_FORM: CourseForm = {
   description: '',
   instructor_name: '',
   thumbnail_url: '/assets/banner-informatica-16x9.jpg',
+  enrollment_status: 'open',
   is_hidden: false,
 };
 
@@ -44,6 +47,7 @@ export default function AdminCoursesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<CourseForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -98,6 +102,7 @@ export default function AdminCoursesPage() {
       description: c.description ?? '',
       instructor_name: c.instructor_name ?? '',
       thumbnail_url: c.thumbnail_url ?? '',
+      enrollment_status: c.enrollment_status ?? 'open',
       is_hidden: c.is_hidden,
     });
     setModalOpen(true);
@@ -115,6 +120,7 @@ export default function AdminCoursesPage() {
       description: form.description.trim() || null,
       instructor_name: form.instructor_name.trim() || null,
       thumbnail_url: form.thumbnail_url.trim() || null,
+      enrollment_status: form.enrollment_status,
       is_hidden: form.is_hidden,
     };
 
@@ -130,6 +136,22 @@ export default function AdminCoursesPage() {
     toast('success', form.id ? 'Curso atualizado!' : 'Curso criado!');
     setModalOpen(false);
     await load();
+  };
+
+  const quickChangeStatus = async (c: Course, next: CourseEnrollmentStatus) => {
+    setUpdatingStatusId(c.id);
+    const { error: err } = await supabase
+      .from('courses')
+      .update({ enrollment_status: next })
+      .eq('id', c.id);
+    setUpdatingStatusId(null);
+    if (err) {
+      toast('error', err.message);
+      return;
+    }
+    const label = COURSE_ENROLLMENT_STATUS_OPTIONS.find((o) => o.value === next)?.label ?? next;
+    toast('success', `Status de "${c.title}" alterado para: ${label}.`);
+    setCourses((prev) => prev.map((item) => (item.id === c.id ? { ...item, enrollment_status: next } : item)));
   };
 
   const toggleHidden = async (c: Course) => {
@@ -197,11 +219,10 @@ export default function AdminCoursesPage() {
                     <BookOpen className="h-12 w-12" />
                   </div>
                 )}
-                {c.is_hidden && (
-                  <div className="absolute left-3 top-3">
-                    <HiddenBadge />
-                  </div>
-                )}
+                <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
+                  <CourseStatusBadge status={c.enrollment_status} backdrop />
+                  {c.is_hidden && <HiddenBadge />}
+                </div>
               </div>
               <div className="flex flex-1 flex-col p-5">
                 <h2 className="text-xl font-bold">{c.title}</h2>
@@ -212,15 +233,30 @@ export default function AdminCoursesPage() {
                 )}
                 {c.description && <p className="mt-2 line-clamp-2 text-sm text-slate-300">{c.description}</p>}
 
-                <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <Layers className="h-3.5 w-3.5 text-sky-400" /> {c.modulesCount} módulo(s)
-                  </span>
-                  {allowStudents && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-3 text-xs text-slate-400">
                     <span className="inline-flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5 text-sky-400" /> {c.enrollmentsCount} aluno(s) inscrito(s)
+                      <Layers className="h-3.5 w-3.5 text-sky-400" /> {c.modulesCount} módulo(s)
                     </span>
-                  )}
+                    {allowStudents && (
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3.5 w-3.5 text-sky-400" /> {c.enrollmentsCount} aluno(s) inscrito(s)
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    aria-label={`Alterar status de inscrições de ${c.title}`}
+                    className="rounded-lg border border-white/15 bg-navy-950/75 px-2.5 py-1 text-xs font-medium text-slate-200 outline-none focus:border-sky-400"
+                    disabled={updatingStatusId === c.id}
+                    value={c.enrollment_status ?? 'open'}
+                    onChange={(e) => void quickChangeStatus(c, e.target.value as CourseEnrollmentStatus)}
+                  >
+                    {COURSE_ENROLLMENT_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-white/10 pt-4 mt-5">
@@ -341,6 +377,23 @@ export default function AdminCoursesPage() {
               />
             </div>
           )}
+          <div>
+            <label className="label" htmlFor="course-enrollment-status">
+              Status das inscrições
+            </label>
+            <select
+              id="course-enrollment-status"
+              className="input"
+              value={form.enrollment_status}
+              onChange={(e) => setForm({ ...form, enrollment_status: e.target.value as CourseEnrollmentStatus })}
+            >
+              {COURSE_ENROLLMENT_STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="pt-1">
             <Toggle
               checked={form.is_hidden}
