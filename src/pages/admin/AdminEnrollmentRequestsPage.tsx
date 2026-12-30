@@ -356,6 +356,28 @@ export default function AdminEnrollmentRequestsPage() {
         </div>
       </div>
 
+      {/* Contador de resultados encontrados */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          Encontradas:{' '}
+          <strong className="text-sm font-bold tabular-nums text-sky-300">{filtered.length}</strong>{' '}
+          de <strong className="tabular-nums text-slate-200">{enrollments.length}</strong> solicitação(ões)
+        </span>
+        {(query.trim() || courseFilter !== 'all' || statusFilter !== 'all') && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setCourseFilter('all');
+              setStatusFilter('all');
+            }}
+            className="font-semibold text-sky-300 hover:underline"
+          >
+            Limpar filtros
+          </button>
+        )}
+      </div>
+
       {/* Listagem */}
       {filtered.length === 0 ? (
         <EmptyState

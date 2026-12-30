@@ -1099,6 +1099,26 @@ export default function AdminCourseDetailPage() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>
+              Encontrados:{' '}
+              <strong className="text-sm font-bold tabular-nums text-sky-300">{enrolledStudents.length}</strong>{' '}
+              de <strong className="tabular-nums text-slate-200">{enrollments.length}</strong> aluno(s) inscrito(s)
+            </span>
+            {(studentFilter.trim() || modalityFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStudentFilter('');
+                  setModalityFilter('all');
+                }}
+                className="font-semibold text-sky-300 hover:underline"
+              >
+                Limpar filtros
+              </button>
+            )}
+          </div>
+
           {enrolledStudents.length === 0 ? (
             <EmptyState icon={<Users className="h-7 w-7" />} title="Nenhum aluno matriculado encontrado">
               Clique em <strong>Matricular Aluno</strong> para liberar este curso para os alunos cadastrados.

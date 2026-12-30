@@ -256,6 +256,27 @@ export default function AdminLogsPage() {
         </select>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          Encontrados:{' '}
+          <strong className="text-sm font-bold tabular-nums text-sky-300">{filtered.length}</strong>{' '}
+          de <strong className="tabular-nums text-slate-200">{logs.length}</strong> registro(s)
+        </span>
+        {(query.trim() || entityFilter !== 'all' || roleFilter !== 'all') && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setEntityFilter('all');
+              setRoleFilter('all');
+            }}
+            className="font-semibold text-sky-300 hover:underline"
+          >
+            Limpar filtros
+          </button>
+        )}
+      </div>
+
       {filtered.length === 0 ? (
         <EmptyState icon={<Activity className="h-7 w-7" />} title="Nenhum registro encontrado">
           As atividades realizadas na plataforma aparecerão aqui automaticamente.

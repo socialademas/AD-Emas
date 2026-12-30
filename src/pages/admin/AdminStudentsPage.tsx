@@ -541,6 +541,32 @@ export default function AdminStudentsPage() {
         </select>
       </div>
 
+      {/* Contador de resultados encontrados */}
+      {!loading && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span>
+            Encontrados:{' '}
+            <strong className="text-sm font-bold tabular-nums text-sky-300">{filtered.length}</strong>{' '}
+            de <strong className="tabular-nums text-slate-200">{profiles.length}</strong> usuário(s)
+          </span>
+          {(query.trim() || courseFilter !== 'all' || modalityFilter !== 'all' || memberFilter !== 'all' || roleFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setCourseFilter('all');
+                setModalityFilter('all');
+                setMemberFilter('all');
+                setRoleFilter('all');
+              }}
+              className="font-semibold text-sky-300 hover:underline"
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <PageLoader />
       ) : filtered.length === 0 ? (

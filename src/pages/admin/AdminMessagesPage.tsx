@@ -366,6 +366,27 @@ export default function AdminMessagesPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          Encontradas:{' '}
+          <strong className="text-sm font-bold tabular-nums text-sky-300">{filteredThreads.length}</strong>{' '}
+          de <strong className="tabular-nums text-slate-200">{allThreads.length}</strong> conversa(s)
+        </span>
+        {(search.trim() || courseFilter !== 'all' || statusFilter !== 'all') && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setCourseFilter('all');
+              setStatusFilter('all');
+            }}
+            className="font-semibold text-sky-300 hover:underline"
+          >
+            Limpar filtros
+          </button>
+        )}
+      </div>
+
       {/* Conteúdo principal: Lista + Conversa */}
       {allThreads.length === 0 ? (
         <EmptyState icon={<MessageSquare className="h-7 w-7" />} title="Nenhuma dúvida recebida ainda">

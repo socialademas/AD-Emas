@@ -369,6 +369,26 @@ export default function AdminAttendanceTab({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>
+              Encontrados:{' '}
+              <strong className="text-sm font-bold tabular-nums text-sky-300">{filteredStudents.length}</strong>{' '}
+              de <strong className="tabular-nums text-slate-200">{totalEnrolled}</strong> aluno(s)
+            </span>
+            {(search.trim() || statusFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                }}
+                className="font-semibold text-sky-300 hover:underline"
+              >
+                Limpar filtros
+              </button>
+            )}
+          </div>
+
           {filteredStudents.length === 0 ? (
             <div className="card p-8 text-center text-sm text-slate-400">
               Nenhum aluno encontrado com os filtros selecionados.
