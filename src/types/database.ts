@@ -244,3 +244,28 @@ export interface ActivityLog {
   details: Record<string, unknown>;
   created_at: string;
 }
+
+export interface TypingScore {
+  id: string;
+  course_id: string;
+  user_id: string;
+  score: number;
+  wpm: number;
+  accuracy: number;
+  wave: number;
+  words_destroyed: number;
+  created_at: string;
+}
+
+export interface TypingLeaderboardEntry {
+  rank_position: number;
+  user_id: string;
+  student_name: string;
+  best_score: number;
+  best_wpm: number;
+  best_accuracy: number;
+  best_wave: number;
+  words_destroyed: number;
+  games_played: number;
+  achieved_at: string;
+}
