@@ -196,7 +196,7 @@ export default function AbsenceLockModal({
                       >
                         <div className="mb-0.5 flex items-center gap-2 text-[11px]">
                           <span className={`font-semibold ${isStudent ? 'text-sky-300' : 'text-emerald-300'}`}>
-                            {isStudent ? 'Você' : instructorLabel}
+                            {isStudent ? 'Você' : m.sender_name?.trim() || instructorLabel}
                           </span>
                           <span className="text-slate-400">{formatDateTime(m.created_at)}</span>
                         </div>

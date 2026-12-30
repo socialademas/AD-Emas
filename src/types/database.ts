@@ -168,6 +168,7 @@ export interface CourseMessage {
   lesson_id: string | null;
   sender_id: string;
   sender_role: ChatSenderRole;
+  sender_name?: string | null;
   message: string;
   read_by_student_at?: string | null;
   read_by_admin_at?: string | null;

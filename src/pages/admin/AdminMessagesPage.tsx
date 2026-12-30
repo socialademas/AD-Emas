@@ -553,7 +553,11 @@ export default function AdminMessagesPage() {
                         >
                           <div className="mb-1 flex flex-wrap items-center gap-x-2 text-[11px]">
                             <span className={`font-semibold ${isInstructor ? 'text-emerald-300' : 'text-sky-300'}`}>
-                              {isInstructor ? 'Instrutor / Administração' : activeThread.student?.full_name || 'Aluno'}
+                              {m.sender_name?.trim() ||
+                                profileMap.get(m.sender_id)?.full_name?.trim() ||
+                                (isInstructor
+                                  ? activeThread.course?.instructor_name?.trim() || 'Instrutor'
+                                  : activeThread.student?.full_name?.trim() || 'Aluno')}
                             </span>
                             <span className="text-slate-400">{formatDateTime(m.created_at)}</span>
                           </div>
