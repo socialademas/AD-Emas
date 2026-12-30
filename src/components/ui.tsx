@@ -1,5 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+import { AlertCircle, CheckCircle2, GripHorizontal, Info, Loader2, X } from 'lucide-react';
 
 /* ----------------------------- Spinner ----------------------------- */
 
@@ -73,6 +83,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
+  draggable = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -80,11 +91,80 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'lg' | 'xl';
+  draggable?: boolean;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setOffset({ x: 0, y: 0 });
+      setDragging(false);
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!draggable) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const originX = offset.x;
+    const originY = offset.y;
+    const rect = dialog.getBoundingClientRect();
+
+    // Limites para impedir que a barra de título saia totalmente da tela
+    const minDx = -(rect.right - 80);
+    const maxDx = window.innerWidth - rect.left - 80;
+    const minDy = -(rect.top - 8);
+    const maxDy = window.innerHeight - rect.top - 56;
+
+    setDragging(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = Math.min(maxDx, Math.max(minDx, ev.clientX - startX));
+      const dy = Math.min(maxDy, Math.max(minDy, ev.clientY - startY));
+      setOffset({ x: originX + dx, y: originY + dy });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      setDragging(false);
+      dragCleanupRef.current = null;
+    };
+
+    const onEnd = () => {
+      cleanup();
+    };
+
+    dragCleanupRef.current?.();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    dragCleanupRef.current = cleanup;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -144,6 +224,7 @@ export function Modal({
 
   if (!open) return null;
   const width = size === 'xl' ? 'max-w-4xl' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
+  const isMoved = draggable && (offset.x !== 0 || offset.y !== 0);
 
   return (
     <div
@@ -154,24 +235,41 @@ export function Modal({
     >
       <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onClose} />
       <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className={`animate-fade-up relative flex max-h-[92dvh] w-full ${width} flex-col rounded-t-2xl border border-white/15 bg-navy-800 shadow-2xl outline-none sm:rounded-2xl`}
+        className={`relative flex w-full ${width} justify-center`}
+        style={isMoved ? { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` } : undefined}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
-          <h2 id={titleId} className="text-lg font-semibold">
-            {title}
-          </h2>
-          <button type="button" className="btn-ghost btn-sm" onClick={onClose} aria-label="Fechar janela">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
-        {footer && (
-          <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            {footer}
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className={`animate-fade-up relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-white/15 bg-navy-800 shadow-2xl outline-none sm:rounded-2xl ${
+            dragging ? 'ring-2 ring-sky-400/50' : ''
+          }`}
+        >
+          <div
+            onPointerDown={handleHeaderPointerDown}
+            onDoubleClick={draggable ? () => setOffset({ x: 0, y: 0 }) : undefined}
+            title={draggable ? 'Arraste para mover a janela (clique duplo para centralizar)' : undefined}
+            className={`flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4 ${
+              draggable ? 'touch-none select-none cursor-grab active:cursor-grabbing' : ''
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              {draggable && <GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />}
+              <h2 id={titleId} className="truncate text-lg font-semibold">
+                {title}
+              </h2>
+            </div>
+            <button type="button" className="btn-ghost btn-sm shrink-0" onClick={onClose} aria-label="Fechar janela">
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        )}
+          <div className="overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+          {footer && (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-white/10 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              {footer}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

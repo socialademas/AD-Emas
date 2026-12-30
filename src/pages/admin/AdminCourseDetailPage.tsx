@@ -1376,6 +1376,7 @@ export default function AdminCourseDetailPage() {
         onClose={() => setLessonModal(false)}
         title={lessonForm.id ? 'Editar aula' : 'Nova aula'}
         size="xl"
+        draggable
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setLessonModal(false)}>
