@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   Flame,
   Gamepad2,
+  Hand,
   Heart,
   Keyboard,
   Maximize2,
@@ -16,7 +18,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { assetUrl } from '../lib/format';
 import type { TypingLeaderboardEntry } from '../types/database';
+import TypingTutorPanel from './TypingTutorPanel';
 import { Spinner, useToast } from './ui';
 
 /* ------------------------- Vocabulário (PT-BR + Informática) ------------------------- */
@@ -54,6 +58,18 @@ const HARD_WORDS = [
   'responsivo', 'velocidade', 'concentracao', 'disciplina', 'dedicacao', 'excelencia',
   'constelacao', 'astronauta', 'propulsao', 'hiperespaco', 'telemetria', 'coordenada',
   'sincronizar', 'compartilhar', 'salvamento', 'biblioteca', 'gerenciador', 'administrador',
+];
+
+const BOSS_WORDS = [
+  'supercomputador', 'ciberseguranca', 'telecomunicacao', 'microprocessador',
+  'desenvolvimento', 'criptografia', 'infraestrutura', 'processamento',
+  'conectividade', 'armazenamento', 'interatividade', 'programacao',
+  'hipervelocidade', 'constelacao', 'sincronizacao', 'inteligencia',
+];
+
+const BOSS_MINION_WORDS = [
+  'bit', 'cpu', 'ram', 'web', 'net', 'url', 'api', 'sql', 'app', 'key',
+  'raio', 'fogo', 'alvo', 'nave', 'onda', 'dado', 'link', 'rede', 'tela', 'luz',
 ];
 
 function normalizeChar(ch: string): string {
@@ -113,6 +129,19 @@ function createSoundEngine() {
       window.setTimeout(() => beep(659, 784, 0.14, 'triangle', 0.08), 110);
       window.setTimeout(() => beep(784, 1046, 0.22, 'triangle', 0.09), 220);
     },
+    empBlast: () => {
+      beep(140, 42, 0.42, 'sawtooth', 0.14);
+      beep(880, 180, 0.32, 'sine', 0.09);
+    },
+    bossAlert: () => {
+      beep(240, 320, 0.18, 'sawtooth', 0.09);
+      window.setTimeout(() => beep(240, 320, 0.18, 'sawtooth', 0.09), 220);
+    },
+    bossDestroy: () => {
+      beep(220, 48, 0.45, 'sawtooth', 0.14);
+      window.setTimeout(() => beep(440, 110, 0.35, 'triangle', 0.11), 120);
+      window.setTimeout(() => beep(660, 1046, 0.3, 'sine', 0.1), 240);
+    },
   };
 }
 
@@ -127,7 +156,11 @@ interface EnemyWord {
   y: number;
   vx: number;
   vy: number;
+  speed: number;
   flash: number;
+  isBoss?: boolean;
+  bossLaunchCooldown?: number;
+  bossPhase?: number;
 }
 
 interface LaserBeam {
@@ -136,6 +169,18 @@ interface LaserBeam {
   x2: number;
   y2: number;
   life: number;
+  color: string;
+}
+
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  lineWidth: number;
+  life: number;
+  maxLife: number;
 }
 
 interface Particle {
@@ -173,6 +218,8 @@ interface GameStats {
   wordsDestroyed: number;
   combo: number;
   lives: number;
+  empCharges: number;
+  bossActive: boolean;
 }
 
 type GamePhase = 'idle' | 'playing' | 'paused' | 'gameover';
@@ -185,6 +232,10 @@ interface TypingGameSectionProps {
 const CANVAS_W = 860;
 const CANVAS_H = 520;
 const MAX_LIVES = 3;
+const MAX_EMP_CHARGES = 3;
+const EMP_RADIUS = 195;
+const SHIP_X = CANVAS_W / 2;
+const SHIP_Y = CANVAS_H - 42;
 
 export default function TypingGameSection({ courseId, userId }: TypingGameSectionProps) {
   const toast = useToast();
@@ -193,6 +244,7 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
   const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const soundRef = useRef(createSoundEngine());
 
+  const [activeView, setActiveView] = useState<'cards' | 'tutor' | 'game'>('cards');
   const [phase, setPhase] = useState<GamePhase>('idle');
   const [muted, setMuted] = useState(false);
   const [stats, setStats] = useState<GameStats>({
@@ -203,6 +255,8 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
     wordsDestroyed: 0,
     combo: 0,
     lives: MAX_LIVES,
+    empCharges: MAX_EMP_CHARGES,
+    bossActive: false,
   });
   const [savingScore, setSavingScore] = useState(false);
   const [isNewRecord, setIsNewRecord] = useState(false);
@@ -219,22 +273,27 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
   const engineRef = useRef({
     enemies: [] as EnemyWord[],
     lasers: [] as LaserBeam[],
+    shockwaves: [] as Shockwave[],
     particles: [] as Particle[],
     floats: [] as FloatingText[],
     stars: [] as Star[],
     lockedId: null as number | null,
     nextEnemyId: 1,
     shipAngle: -Math.PI / 2,
+    shipRecoil: 0,
     wave: 1,
     waveQueue: [] as string[],
+    bossSpawnedInWave: false,
     spawnCooldown: 0,
     waveBannerTimer: 0,
     waveBannerText: '',
     shakeTimer: 0,
     errorFlash: 0,
+    empFlash: 0,
     score: 0,
     combo: 0,
     lives: MAX_LIVES,
+    empCharges: MAX_EMP_CHARGES,
     wordsDestroyed: 0,
     correctChars: 0,
     totalKeystrokes: 0,
@@ -356,48 +415,151 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
       wordsDestroyed: st.wordsDestroyed,
       combo: st.combo,
       lives: st.lives,
+      empCharges: st.empCharges,
+      bossActive: st.enemies.some((e) => e.isBoss),
     };
     setStats(snapshot);
     return snapshot;
   }, []);
 
-  const spawnParticles = (x: number, y: number, color: string, count: number) => {
+  const spawnExplosion = (x: number, y: number, scale: 'small' | 'normal' | 'boss') => {
     const st = engineRef.current;
-    for (let i = 0; i < count; i++) {
+    const ringCount = scale === 'boss' ? 3 : scale === 'normal' ? 1 : 0;
+    for (let i = 0; i < ringCount; i++) {
+      st.shockwaves.push({
+        x,
+        y,
+        radius: 6 + i * 10,
+        maxRadius: scale === 'boss' ? 110 + i * 35 : 54,
+        color: scale === 'boss' ? (i === 0 ? '#f43f5e' : '#fbbf24') : '#38bdf8',
+        lineWidth: scale === 'boss' ? 4 : 2.5,
+        life: scale === 'boss' ? 0.55 + i * 0.12 : 0.32,
+        maxLife: scale === 'boss' ? 0.55 + i * 0.12 : 0.32,
+      });
+    }
+    const pCount = scale === 'boss' ? 46 : scale === 'normal' ? 22 : 7;
+    const palette =
+      scale === 'boss'
+        ? ['#f43f5e', '#fbbf24', '#38bdf8', '#ffffff']
+        : scale === 'normal'
+          ? ['#fbbf24', '#fb923c', '#38bdf8', '#ffffff']
+          : ['#38bdf8', '#bae6fd'];
+    for (let i = 0; i < pCount; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = Math.random() * 140 + 40;
+      const spd = (scale === 'boss' ? 240 : scale === 'normal' ? 170 : 110) * (0.35 + Math.random() * 0.85);
       st.particles.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        color,
-        size: Math.random() * 3 + 1.5,
-        life: 0.45 + Math.random() * 0.35,
-        maxLife: 0.8,
+        color: palette[i % palette.length],
+        size: (scale === 'boss' ? 4.2 : scale === 'normal' ? 3 : 2) * (0.5 + Math.random() * 0.7),
+        life: (scale === 'boss' ? 0.75 : 0.45) + Math.random() * 0.35,
+        maxLife: scale === 'boss' ? 1.1 : 0.8,
       });
     }
   };
+
+  const triggerEmpBlast = useCallback(() => {
+    if (phaseRef.current !== 'playing') return;
+    const st = engineRef.current;
+    if (st.empCharges <= 0 || st.enemies.length === 0) return;
+
+    const distToShip = (e: EnemyWord) => Math.hypot(e.x - SHIP_X, e.y - SHIP_Y);
+    const nearbyIds = new Set(
+      st.enemies.filter((e) => !e.isBoss && distToShip(e) <= EMP_RADIUS).map((e) => e.id),
+    );
+
+    // Só consome a carga se houver palavras realmente próximas da nave (dentro do raio EMP)
+    if (nearbyIds.size === 0) {
+      st.floats.push({
+        x: SHIP_X,
+        y: SHIP_Y - 56,
+        text: 'Nenhuma palavra no raio do EMP!',
+        color: '#94a3b8',
+        life: 0.9,
+      });
+      return;
+    }
+
+    st.empCharges -= 1;
+    st.empFlash = 0.42;
+    st.shakeTimer = 0.34;
+
+    // Onda expansiva dupla saindo da nave exatamente até o raio EMP
+    st.shockwaves.push({
+      x: SHIP_X,
+      y: SHIP_Y,
+      radius: 18,
+      maxRadius: EMP_RADIUS,
+      color: '#38bdf8',
+      lineWidth: 6,
+      life: 0.5,
+      maxLife: 0.5,
+    });
+    st.shockwaves.push({
+      x: SHIP_X,
+      y: SHIP_Y,
+      radius: 10,
+      maxRadius: EMP_RADIUS * 0.82,
+      color: '#fbbf24',
+      lineWidth: 3,
+      life: 0.42,
+      maxLife: 0.42,
+    });
+
+    let destroyedCount = 0;
+    const remaining: EnemyWord[] = [];
+    for (const e of st.enemies) {
+      if (nearbyIds.has(e.id)) {
+        destroyedCount += 1;
+        st.wordsDestroyed += 1;
+        const pts = e.normalized.length * 10;
+        st.score += pts;
+        spawnExplosion(e.x, e.y, 'normal');
+        st.floats.push({ x: e.x, y: e.y, text: `EMP +${pts}`, color: '#38bdf8', life: 0.95 });
+        if (st.lockedId === e.id) st.lockedId = null;
+      } else {
+        remaining.push(e);
+      }
+    }
+    st.enemies = remaining;
+
+    st.floats.push({
+      x: SHIP_X,
+      y: SHIP_Y - 52,
+      text: `PULSO EMP! (${destroyedCount} destruída${destroyedCount > 1 ? 's' : ''})`,
+      color: '#fbbf24',
+      life: 1.15,
+    });
+    if (!mutedRef.current) soundRef.current.empBlast();
+    syncHudStats();
+  }, [syncHudStats]);
 
   const startGame = () => {
     const st = engineRef.current;
     st.enemies = [];
     st.lasers = [];
+    st.shockwaves = [];
     st.particles = [];
     st.floats = [];
     st.lockedId = null;
     st.nextEnemyId = 1;
     st.shipAngle = -Math.PI / 2;
+    st.shipRecoil = 0;
     st.wave = 1;
     st.waveQueue = buildWaveQueue(1);
+    st.bossSpawnedInWave = false;
     st.spawnCooldown = 0.25;
     st.waveBannerText = 'ONDA 1';
     st.waveBannerTimer = 1.6;
     st.shakeTimer = 0;
     st.errorFlash = 0;
+    st.empFlash = 0;
     st.score = 0;
     st.combo = 0;
     st.lives = MAX_LIVES;
+    st.empCharges = MAX_EMP_CHARGES;
     st.wordsDestroyed = 0;
     st.correctChars = 0;
     st.totalKeystrokes = 0;
@@ -414,6 +576,8 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
       wordsDestroyed: 0,
       combo: 0,
       lives: MAX_LIVES,
+      empCharges: MAX_EMP_CHARGES,
+      bossActive: false,
     });
     setPhase('playing');
     mobileInputRef.current?.focus();
@@ -440,16 +604,13 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
       const st = engineRef.current;
       st.totalKeystrokes += 1;
 
-      const shipX = CANVAS_W / 2;
-      const shipY = CANVAS_H - 36;
-
       let target = st.lockedId !== null ? st.enemies.find((e) => e.id === st.lockedId) ?? null : null;
 
       if (!target) {
-        // Procura o inimigo mais próximo da base que começa com a letra digitada
+        // Procura o inimigo mais próximo da nave que começa com a letra digitada
         const candidates = st.enemies
           .filter((e) => e.normalized[0] === ch)
-          .sort((a, b) => b.y - a.y);
+          .sort((a, b) => Math.hypot(a.x - SHIP_X, a.y - SHIP_Y) - Math.hypot(b.x - SHIP_X, b.y - SHIP_Y));
         if (candidates.length > 0) {
           target = candidates[0];
           st.lockedId = target.id;
@@ -461,33 +622,58 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
         st.correctChars += 1;
         st.combo += 1;
         target.typed += 1;
-        target.flash = 0.14;
-        target.y = Math.max(24, target.y - 7); // leve recuo com o impacto do laser
+        target.flash = 0.16;
+        st.shipRecoil = 1;
 
-        st.shipAngle = Math.atan2(target.y - shipY, target.x - shipX);
-        st.lasers.push({ x1: shipX, y1: shipY - 12, x2: target.x, y2: target.y, life: 0.14 });
-        spawnParticles(target.x, target.y, '#38bdf8', 6);
+        if (!target.isBoss) {
+          // Recuo na direção oposta à nave
+          const ang = Math.atan2(target.y - SHIP_Y, target.x - SHIP_X);
+          target.x += Math.cos(ang) * 7;
+          target.y = Math.max(24, target.y + Math.sin(ang) * 7);
+        }
+
+        st.shipAngle = Math.atan2(target.y - SHIP_Y, target.x - SHIP_X);
+        if (target.isBoss) {
+          // Laser duplo de alta potência contra o Chefão
+          st.lasers.push({ x1: SHIP_X - 8, y1: SHIP_Y - 12, x2: target.x - 6, y2: target.y, life: 0.16, color: '#fbbf24' });
+          st.lasers.push({ x1: SHIP_X + 8, y1: SHIP_Y - 12, x2: target.x + 6, y2: target.y, life: 0.16, color: '#38bdf8' });
+        } else {
+          st.lasers.push({ x1: SHIP_X, y1: SHIP_Y - 12, x2: target.x, y2: target.y, life: 0.15, color: '#38bdf8' });
+        }
+        spawnExplosion(target.x, target.y, 'small');
 
         const multiplier = 1 + Math.min(4, Math.floor(st.combo / 10));
         st.score += 10 * multiplier;
 
         if (target.typed >= target.normalized.length) {
-          // Palavra destruída!
-          const bonus = target.normalized.length * 15 * multiplier;
+          // Palavra / Chefão destruído!
+          const isBoss = Boolean(target.isBoss);
+          const bonus = isBoss ? 400 + st.wave * 100 : target.normalized.length * 15 * multiplier;
           st.score += bonus;
           st.wordsDestroyed += 1;
-          spawnParticles(target.x, target.y, '#fbbf24', 18);
-          spawnParticles(target.x, target.y, '#38bdf8', 12);
-          st.floats.push({
-            x: target.x,
-            y: target.y,
-            text: `+${bonus}`,
-            color: '#34d399',
-            life: 0.9,
-          });
+          spawnExplosion(target.x, target.y, isBoss ? 'boss' : 'normal');
+          if (isBoss) {
+            st.shakeTimer = 0.55;
+            st.floats.push({
+              x: target.x,
+              y: target.y - 10,
+              text: `CHEFÃO DESTRUÍDO! +${bonus}`,
+              color: '#fbbf24',
+              life: 1.4,
+            });
+            if (!mutedRef.current) soundRef.current.bossDestroy();
+          } else {
+            st.floats.push({
+              x: target.x,
+              y: target.y,
+              text: `+${bonus}`,
+              color: '#34d399',
+              life: 0.9,
+            });
+            if (!mutedRef.current) soundRef.current.destroy();
+          }
           st.enemies = st.enemies.filter((e) => e.id !== target!.id);
           st.lockedId = null;
-          if (!mutedRef.current) soundRef.current.destroy();
         } else {
           if (!mutedRef.current) soundRef.current.laser();
         }
@@ -521,6 +707,11 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
         return;
       }
       if (phaseRef.current !== 'playing') return;
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        triggerEmpBlast();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.length === 1 && /^[a-zA-Z0-9\u00C0-\u017F]$/.test(e.key)) {
         e.preventDefault();
@@ -530,7 +721,7 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [processChar]);
+  }, [processChar, triggerEmpBlast]);
 
   /* ------------------------- Loop de Animação (60fps) ------------------------- */
 
@@ -538,53 +729,96 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
     let rafId = 0;
     let hudTick = 0;
 
-    const draw = (ctx: CanvasRenderingContext2D) => {
+    const draw = (ctx: CanvasRenderingContext2D, nowMs: number) => {
       const st = engineRef.current;
 
       ctx.save();
       if (st.shakeTimer > 0) {
-        const mag = st.shakeTimer * 18;
+        const mag = st.shakeTimer * 20;
         ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
       }
 
-      // Fundo espacial profundo
+      // Fundo espacial profundo com nebulosa animada
       const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-      grad.addColorStop(0, '#040914');
-      grad.addColorStop(1, '#0b1930');
+      grad.addColorStop(0, '#030712');
+      grad.addColorStop(0.55, '#07142b');
+      grad.addColorStop(1, '#0c1f3d');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // Flash sutil de erro
+      const neb = ctx.createRadialGradient(
+        CANVAS_W * 0.5 + Math.sin(nowMs * 0.0004) * 90,
+        CANVAS_H * 0.25,
+        20,
+        CANVAS_W * 0.5,
+        CANVAS_H * 0.35,
+        380,
+      );
+      neb.addColorStop(0, 'rgba(56, 189, 248, 0.12)');
+      neb.addColorStop(0.55, 'rgba(99, 102, 241, 0.06)');
+      neb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = neb;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Flash de erro ou Pulso EMP
       if (st.errorFlash > 0) {
         ctx.fillStyle = `rgba(239, 68, 68, ${st.errorFlash * 0.45})`;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
+      if (st.empFlash > 0) {
+        ctx.fillStyle = `rgba(56, 189, 248, ${st.empFlash * 0.32})`;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      }
 
-      // Estrelas
+      // Estrelas com cintilação
       for (const star of st.stars) {
-        ctx.fillStyle = `rgba(186, 230, 253, ${star.alpha})`;
+        const twinkle = 0.7 + 0.3 * Math.sin(nowMs * 0.004 + star.x);
+        ctx.fillStyle = `rgba(186, 230, 253, ${star.alpha * twinkle})`;
         ctx.beginPath();
         ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Linha de defesa inferior
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+      // Arco de alcance exato do Pulso EMP ao redor da nave
+      ctx.save();
+      ctx.strokeStyle = st.empCharges > 0 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(148, 163, 184, 0.1)';
       ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 6]);
+      ctx.setLineDash([6, 8]);
       ctx.beginPath();
-      ctx.moveTo(20, CANVAS_H - 64);
-      ctx.lineTo(CANVAS_W - 20, CANVAS_H - 64);
+      ctx.arc(SHIP_X, SHIP_Y, EMP_RADIUS, Math.PI, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
+
+      // Ondas de choque (explosões & Pulso EMP)
+      for (const sw of st.shockwaves) {
+        const ratio = Math.max(0, sw.life / sw.maxLife);
+        ctx.save();
+        ctx.globalAlpha = ratio;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = sw.lineWidth * ratio + 0.5;
+        ctx.shadowColor = sw.color;
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Lasers
       for (const l of st.lasers) {
         ctx.save();
-        ctx.strokeStyle = `rgba(56, 189, 248, ${Math.min(1, l.life * 8)})`;
-        ctx.lineWidth = 3;
-        ctx.shadowColor = '#38bdf8';
-        ctx.shadowBlur = 12;
+        ctx.globalAlpha = Math.min(1, l.life * 8);
+        ctx.strokeStyle = l.color;
+        ctx.lineWidth = 3.5;
+        ctx.shadowColor = l.color;
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.moveTo(l.x1, l.y1);
+        ctx.lineTo(l.x2, l.y2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(l.x1, l.y1);
         ctx.lineTo(l.x2, l.y2);
@@ -592,7 +826,7 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
         ctx.restore();
       }
 
-      // Partículas
+      // Partículas de explosão
       for (const p of st.particles) {
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
@@ -602,98 +836,213 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
       }
       ctx.globalAlpha = 1;
 
-      // Inimigos (palavras caindo)
-      ctx.font = '700 16px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+      // Inimigos (palavras convergindo na direção da nave + Chefão a partir da Onda 4)
       ctx.textBaseline = 'middle';
 
       for (const enemy of st.enemies) {
         const isLocked = enemy.id === st.lockedId;
+        const isBoss = Boolean(enemy.isBoss);
+        ctx.font = isBoss
+          ? '800 18px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+          : '700 15px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
         const donePart = enemy.display.slice(0, enemy.typed);
         const restPart = enemy.display.slice(enemy.typed);
         const fullW = ctx.measureText(enemy.display).width;
         const doneW = ctx.measureText(donePart).width;
-        const padX = 12;
+        const padX = isBoss ? 16 : 11;
         const boxW = fullW + padX * 2;
-        const boxH = 30;
+        const boxH = isBoss ? 36 : 29;
         const bx = enemy.x - boxW / 2;
         const by = enemy.y - boxH / 2;
 
-        // Navezinha inimiga acima da palavra
-        ctx.fillStyle = isLocked ? '#f59e0b' : '#38bdf8';
-        ctx.beginPath();
-        ctx.moveTo(enemy.x, by - 11);
-        ctx.lineTo(enemy.x - 8, by - 2);
-        ctx.lineTo(enemy.x + 8, by - 2);
-        ctx.closePath();
-        ctx.fill();
+        if (isBoss) {
+          // Nave-mãe Chefão acima da cápsula
+          const pulse = 0.75 + 0.25 * Math.sin(nowMs * 0.01);
+          ctx.save();
+          ctx.translate(enemy.x, by - 26);
+          ctx.shadowColor = '#f43f5e';
+          ctx.shadowBlur = 18 * pulse;
+          ctx.fillStyle = '#9f1239';
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, -18);
+          ctx.lineTo(36, -4);
+          ctx.lineTo(24, 14);
+          ctx.lineTo(-24, 14);
+          ctx.lineTo(-36, -4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Núcleo pulsante do Chefão
+          ctx.fillStyle = `rgba(251, 191, 36, ${pulse})`;
+          ctx.beginPath();
+          ctx.arc(0, 0, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Barra de vida do Chefão
+          const hpRatio = Math.max(0, 1 - enemy.typed / enemy.normalized.length);
+          const barW = Math.max(boxW, 130);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.fillRect(enemy.x - barW / 2, by - 10, barW, 5);
+          ctx.fillStyle = '#f43f5e';
+          ctx.fillRect(enemy.x - barW / 2, by - 10, barW * hpRatio, 5);
+        } else {
+          // Drone inimigo apontado na direção da nave
+          const heading = Math.atan2(SHIP_Y - enemy.y, SHIP_X - enemy.x);
+          ctx.save();
+          ctx.translate(enemy.x, by - 10);
+          ctx.rotate(heading - Math.PI / 2);
+          ctx.shadowColor = isLocked ? '#f59e0b' : '#38bdf8';
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = isLocked ? '#fbbf24' : '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(0, 9);
+          ctx.lineTo(-8, -6);
+          ctx.lineTo(0, -3);
+          ctx.lineTo(8, -6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
 
         // Cápsula da palavra
-        ctx.fillStyle = enemy.flash > 0 ? 'rgba(56, 189, 248, 0.35)' : isLocked ? 'rgba(15, 23, 42, 0.94)' : 'rgba(10, 22, 42, 0.86)';
-        ctx.strokeStyle = isLocked ? '#fbbf24' : 'rgba(148, 163, 184, 0.35)';
-        ctx.lineWidth = isLocked ? 2 : 1;
+        ctx.fillStyle =
+          enemy.flash > 0
+            ? 'rgba(56, 189, 248, 0.42)'
+            : isBoss
+              ? 'rgba(69, 10, 25, 0.94)'
+              : isLocked
+                ? 'rgba(15, 23, 42, 0.95)'
+                : 'rgba(10, 22, 42, 0.86)';
+        ctx.strokeStyle = isBoss ? '#fb7185' : isLocked ? '#fbbf24' : 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = isBoss || isLocked ? 2 : 1;
         ctx.beginPath();
         ctx.roundRect(bx, by, boxW, boxH, 8);
         ctx.fill();
         ctx.stroke();
 
-        // Texto já digitado (destaque laranja/dourado) + restante (branco)
+        // Texto já digitado + restante
         const textStartX = bx + padX;
         if (donePart) {
           ctx.fillStyle = '#fbbf24';
           ctx.fillText(donePart, textStartX, enemy.y + 0.5);
         }
-        ctx.fillStyle = isLocked ? '#ffffff' : '#e2e8f0';
+        ctx.fillStyle = isBoss ? '#ffe4e6' : isLocked ? '#ffffff' : '#e2e8f0';
         ctx.fillText(restPart, textStartX + doneW, enemy.y + 0.5);
       }
 
       // Textos flutuantes de pontuação
-      ctx.font = '700 14px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '800 14px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
       for (const f of st.floats) {
         ctx.globalAlpha = Math.max(0, f.life);
         ctx.fillStyle = f.color;
-        ctx.fillText(f.text, f.x - 16, f.y);
+        ctx.fillText(f.text, f.x, f.y);
       }
+      ctx.textAlign = 'left';
       ctx.globalAlpha = 1;
 
-      // Nave do jogador na base
-      const shipX = CANVAS_W / 2;
-      const shipY = CANVAS_H - 34;
+      // Nave espacial do jogador com propulsores animados e recuo de disparo
+      const recoilOffset = st.shipRecoil * 5;
+      const hoverY = Math.sin(nowMs * 0.006) * 2;
       ctx.save();
-      ctx.translate(shipX, shipY);
+      ctx.translate(
+        SHIP_X - Math.cos(st.shipAngle) * recoilOffset,
+        SHIP_Y + hoverY - Math.sin(st.shipAngle) * recoilOffset,
+      );
       ctx.rotate(st.shipAngle + Math.PI / 2);
-      ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 14;
+
+      // Aura de escudo da nave
+      const shieldPulse = 0.22 + 0.1 * Math.sin(nowMs * 0.008);
+      ctx.strokeStyle = `rgba(56, 189, 248, ${shieldPulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 2, 26, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Chamas duplas dos propulsores
+      const flameLen = 11 + Math.sin(nowMs * 0.045) * 4 + Math.random() * 3;
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
-      ctx.moveTo(0, -18);
-      ctx.lineTo(-14, 14);
-      ctx.lineTo(0, 8);
-      ctx.lineTo(14, 14);
+      ctx.moveTo(-9, 14);
+      ctx.lineTo(-5, 14);
+      ctx.lineTo(-7, 14 + flameLen);
       ctx.closePath();
       ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(5, 14);
+      ctx.lineTo(9, 14);
+      ctx.lineTo(7, 14 + flameLen);
+      ctx.closePath();
+      ctx.fill();
+
+      // Asas e fuselagem futurista
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(-20, 14);
+      ctx.lineTo(-8, 10);
+      ctx.lineTo(0, 16);
+      ctx.lineTo(8, 10);
+      ctx.lineTo(20, 14);
+      ctx.closePath();
+      ctx.fill();
+
+      // Detalhe central brilhante + cabine
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(-10, 11);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(10, 11);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.fillStyle = '#e0f2fe';
       ctx.beginPath();
-      ctx.moveTo(0, -10);
-      ctx.lineTo(-5, 6);
-      ctx.lineTo(5, 6);
-      ctx.closePath();
+      ctx.ellipse(0, -4, 3.6, 8, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Banner de Onda
+      // Banner de Onda / Alerta de Chefão
       if (st.waveBannerTimer > 0) {
+        const isBossAlert = st.waveBannerText.includes('CHEFÃO');
         ctx.save();
         ctx.globalAlpha = Math.min(1, st.waveBannerTimer * 1.4);
-        ctx.font = '800 32px ui-sans-serif, system-ui, sans-serif';
+        ctx.font = '800 30px ui-sans-serif, system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#38bdf8';
-        ctx.shadowColor = 'rgba(56, 189, 248, 0.7)';
-        ctx.shadowBlur = 18;
+        ctx.fillStyle = isBossAlert ? '#fb7185' : '#38bdf8';
+        ctx.shadowColor = isBossAlert ? 'rgba(244, 63, 94, 0.85)' : 'rgba(56, 189, 248, 0.75)';
+        ctx.shadowBlur = 20;
         ctx.fillText(st.waveBannerText, CANVAS_W / 2, CANVAS_H / 2 - 12);
         ctx.restore();
       }
 
       ctx.restore();
+    };
+
+    const spawnConvergingWord = (word: string, startX: number, startY: number, speed: number) => {
+      const st = engineRef.current;
+      const norm = normalizeWord(word);
+      const ang = Math.atan2(SHIP_Y - startY, SHIP_X - startX);
+      st.enemies.push({
+        id: st.nextEnemyId++,
+        display: word,
+        normalized: norm,
+        typed: 0,
+        x: startX,
+        y: startY,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        speed,
+        flash: 0,
+      });
     };
 
     const step = (now: number) => {
@@ -707,7 +1056,7 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
 
       // Estrelas sempre se movem suavemente
       for (const star of st.stars) {
-        star.y += star.speed * dt * (phaseRef.current === 'playing' ? 1.4 : 0.5);
+        star.y += star.speed * dt * (phaseRef.current === 'playing' ? 1.5 : 0.5);
         if (star.y > CANVAS_H) {
           star.y = -2;
           star.x = Math.random() * CANVAS_W;
@@ -719,52 +1068,119 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
         st.waveBannerTimer = Math.max(0, st.waveBannerTimer - dt);
         st.shakeTimer = Math.max(0, st.shakeTimer - dt);
         st.errorFlash = Math.max(0, st.errorFlash - dt);
+        st.empFlash = Math.max(0, st.empFlash - dt);
+        st.shipRecoil = Math.max(0, st.shipRecoil - dt * 7);
 
-        // Spawn de novas palavras da onda atual
-        st.spawnCooldown -= dt;
-        const maxSimultaneous = Math.min(8, 3 + Math.floor(st.wave / 2));
-        if (st.spawnCooldown <= 0 && st.waveQueue.length > 0 && st.enemies.length < maxSimultaneous) {
-          const word = st.waveQueue.shift()!;
-          const norm = normalizeWord(word);
-          const margin = 95;
-          const x = margin + Math.random() * (CANVAS_W - margin * 2);
-          const baseSpeed = 28 + st.wave * 5.2 + Math.random() * 10;
-          const drift = ((CANVAS_W / 2 - x) / CANVAS_W) * 14;
+        // A partir da Onda 4, invoca um Chefão que lança palavras!
+        if (st.wave >= 4 && !st.bossSpawnedInWave && st.waveQueue.length <= Math.ceil(st.wave)) {
+          st.bossSpawnedInWave = true;
+          const bossWord = BOSS_WORDS[(st.wave - 4 + Math.floor(Math.random() * BOSS_WORDS.length)) % BOSS_WORDS.length];
           st.enemies.push({
             id: st.nextEnemyId++,
-            display: word,
-            normalized: norm,
+            display: bossWord,
+            normalized: normalizeWord(bossWord),
             typed: 0,
-            x,
-            y: -16,
-            vx: drift,
-            vy: baseSpeed,
+            x: CANVAS_W / 2,
+            y: -36,
+            vx: 0,
+            vy: 38,
+            speed: 38,
             flash: 0,
+            isBoss: true,
+            bossLaunchCooldown: 2.2,
+            bossPhase: 0,
           });
-          st.spawnCooldown = Math.max(0.65, 1.95 - st.wave * 0.11);
+          st.waveBannerText = `⚠ CHEFÃO DA ONDA ${st.wave}!`;
+          st.waveBannerTimer = 2.2;
+          st.shakeTimer = 0.25;
+          if (!mutedRef.current) soundRef.current.bossAlert();
+          syncHudStats();
         }
 
-        // Atualiza inimigos
+        // Spawn de palavras espalhadas ao redor do topo/laterais superiores convergindo para a nave
+        st.spawnCooldown -= dt;
+        const maxSimultaneous = Math.min(9, 3 + Math.floor(st.wave / 2));
+        if (st.spawnCooldown <= 0 && st.waveQueue.length > 0 && st.enemies.length < maxSimultaneous) {
+          const word = st.waveQueue.shift()!;
+          const spreadRoll = Math.random();
+          let sx: number;
+          let sy: number;
+          if (spreadRoll < 0.72) {
+            // Topo bem espalhado
+            sx = 55 + Math.random() * (CANVAS_W - 110);
+            sy = -18;
+          } else if (spreadRoll < 0.86) {
+            // Lateral superior esquerda
+            sx = 22;
+            sy = 30 + Math.random() * 140;
+          } else {
+            // Lateral superior direita
+            sx = CANVAS_W - 22;
+            sy = 30 + Math.random() * 140;
+          }
+          const baseSpeed = 30 + st.wave * 5 + Math.random() * 12;
+          spawnConvergingWord(word, sx, sy, baseSpeed);
+          st.spawnCooldown = Math.max(0.62, 1.9 - st.wave * 0.11);
+        }
+
+        // Atualiza inimigos (e ataques do Chefão)
         let tookDamage = false;
         const survivors: EnemyWord[] = [];
+        const bossMinionsToSpawn: Array<{ word: string; x: number; y: number; speed: number }> = [];
+
         for (const e of st.enemies) {
-          e.x = Math.min(CANVAS_W - 75, Math.max(75, e.x + e.vx * dt));
-          e.y += e.vy * dt;
           e.flash = Math.max(0, e.flash - dt);
 
-          if (e.y >= CANVAS_H - 64) {
-            tookDamage = true;
-            st.lives -= 1;
-            st.combo = 0;
-            st.shakeTimer = 0.35;
-            st.errorFlash = 0.4;
-            spawnParticles(e.x, CANVAS_H - 64, '#ef4444', 22);
-            if (st.lockedId === e.id) st.lockedId = null;
-          } else {
+          if (e.isBoss) {
+            // Chefão desce até y = 92, patrulha na horizontal e dispara palavras espalhadas em direção à nave
+            if (e.y < 92) {
+              e.y += e.vy * dt;
+            } else {
+              e.bossPhase = (e.bossPhase ?? 0) + dt * 1.15;
+              e.x = CANVAS_W / 2 + Math.sin(e.bossPhase) * 210;
+              e.bossLaunchCooldown = (e.bossLaunchCooldown ?? 2.5) - dt;
+              if (e.bossLaunchCooldown <= 0 && st.enemies.length < 9) {
+                const mWord = BOSS_MINION_WORDS[Math.floor(Math.random() * BOSS_MINION_WORDS.length)];
+                const wingOffset = (Math.random() < 0.5 ? -1 : 1) * (55 + Math.random() * 90);
+                const mx = Math.min(CANVAS_W - 65, Math.max(65, e.x + wingOffset));
+                bossMinionsToSpawn.push({
+                  word: mWord,
+                  x: mx,
+                  y: e.y + 26,
+                  speed: 44 + st.wave * 4.5,
+                });
+                spawnExplosion(mx, e.y + 26, 'small');
+                e.bossLaunchCooldown = Math.max(2.0, 3.6 - st.wave * 0.15);
+              }
+            }
             survivors.push(e);
+          } else {
+            // Todas as palavras seguem de forma espalhada convergindo para a nave
+            const ang = Math.atan2(SHIP_Y - e.y, SHIP_X - e.x);
+            e.vx = Math.cos(ang) * e.speed;
+            e.vy = Math.sin(ang) * e.speed;
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+
+            const distToShip = Math.hypot(e.x - SHIP_X, e.y - SHIP_Y);
+            if (distToShip <= 38 || e.y >= SHIP_Y + 6) {
+              tookDamage = true;
+              st.lives -= 1;
+              st.combo = 0;
+              st.shakeTimer = 0.4;
+              st.errorFlash = 0.42;
+              spawnExplosion(e.x, e.y, 'normal');
+              if (st.lockedId === e.id) st.lockedId = null;
+            } else {
+              survivors.push(e);
+            }
           }
         }
         st.enemies = survivors;
+
+        for (const m of bossMinionsToSpawn) {
+          spawnConvergingWord(m.word, m.x, m.y, m.speed);
+        }
 
         if (tookDamage) {
           if (!mutedRef.current) soundRef.current.damage();
@@ -775,31 +1191,40 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
           }
         }
 
-        // Próxima onda se limpou todos os inimigos
+        // Próxima onda se limpou todos os inimigos e chefão
         if (st.lives > 0 && st.waveQueue.length === 0 && st.enemies.length === 0) {
           st.wave += 1;
           st.score += 100 * st.wave;
           st.waveQueue = buildWaveQueue(st.wave);
+          st.bossSpawnedInWave = false;
           st.spawnCooldown = 1.1;
-          st.waveBannerText = `ONDA ${st.wave}`;
-          st.waveBannerTimer = 1.8;
+          st.waveBannerText = st.wave >= 4 ? `ONDA ${st.wave} · CHEFÃO A CAMINHO` : `ONDA ${st.wave}`;
+          st.waveBannerTimer = 2.0;
           if (!mutedRef.current) soundRef.current.waveClear();
           syncHudStats();
         }
 
-        // Atualiza lasers, partículas e textos flutuantes
+        // Atualiza lasers, ondas de choque, partículas e textos flutuantes
         st.lasers = st.lasers.filter((l) => {
           l.life -= dt;
           return l.life > 0;
         });
+        st.shockwaves = st.shockwaves.filter((sw) => {
+          sw.life -= dt;
+          const progress = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = sw.maxRadius * progress;
+          return sw.life > 0;
+        });
         st.particles = st.particles.filter((p) => {
           p.x += p.vx * dt;
           p.y += p.vy * dt;
+          p.vx *= 0.985;
+          p.vy *= 0.985;
           p.life -= dt;
           return p.life > 0;
         });
         st.floats = st.floats.filter((f) => {
-          f.y -= 32 * dt;
+          f.y -= 34 * dt;
           f.life -= dt;
           return f.life > 0;
         });
@@ -811,7 +1236,7 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
         }
       }
 
-      if (ctx) draw(ctx);
+      if (ctx) draw(ctx, now);
       rafId = window.requestAnimationFrame(step);
     };
 
@@ -834,35 +1259,169 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="typing-game-heading" className="flex items-center gap-2 text-xl font-bold">
-            <Gamepad2 className="h-5 w-5 text-sky-400" /> Área de Jogo — Digitação Rápida
+            <Gamepad2 className="h-5 w-5 text-sky-400" /> Área de Jogos e Treino de Digitação
           </h2>
           <p className="mt-0.5 text-sm text-slate-400">
-            Destrua as palavras antes que alcancem sua nave. Seu desempenho entra automaticamente no ranking da turma!
+            Escolha entre aprender a posição correta dos dedos ou desafiar a turma no ranking de velocidade!
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            className="btn-secondary btn-sm"
-            aria-label={muted ? 'Ativar som do jogo' : 'Silenciar som do jogo'}
-          >
-            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-            {muted ? 'Sem som' : 'Som'}
-          </button>
-          {(phase === 'playing' || phase === 'paused') && (
-            <button type="button" onClick={togglePause} className="btn-secondary btn-sm">
-              {phase === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-              {phase === 'paused' ? 'Continuar' : 'Pausar'}
+        {activeView !== 'cards' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (phaseRef.current === 'playing') setPhase('paused');
+                setActiveView('cards');
+              }}
+              className="btn-secondary btn-sm"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Voltar aos jogos
             </button>
-          )}
-          <button type="button" onClick={handleFullscreen} className="btn-secondary btn-sm">
-            <Maximize2 className="h-3.5 w-3.5" /> Tela cheia
-          </button>
-        </div>
+
+            <div className="inline-flex rounded-xl border border-white/10 bg-navy-900/90 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (phaseRef.current === 'playing') setPhase('paused');
+                  setActiveView('tutor');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activeView === 'tutor'
+                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Keyboard className="h-3.5 w-3.5" /> Posição dos Dedos
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('game')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activeView === 'game'
+                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Gamepad2 className="h-3.5 w-3.5" /> Defesa de Digitação
+              </button>
+            </div>
+
+            {activeView === 'game' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMuted((m) => !m)}
+                  className="btn-secondary btn-sm"
+                  aria-label={muted ? 'Ativar som do jogo' : 'Silenciar som do jogo'}
+                >
+                  {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {muted ? 'Sem som' : 'Som'}
+                </button>
+                {(phase === 'playing' || phase === 'paused') && (
+                  <button type="button" onClick={togglePause} className="btn-secondary btn-sm">
+                    {phase === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                    {phase === 'paused' ? 'Continuar' : 'Pausar'}
+                  </button>
+                )}
+                <button type="button" onClick={handleFullscreen} className="btn-secondary btn-sm">
+                  <Maximize2 className="h-3.5 w-3.5" /> Tela cheia
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
+      {activeView === 'cards' ? (
+        <div className="grid gap-5 md:grid-cols-2">
+          {/* Card 1: Treino Guiado de Posição dos Dedos */}
+          <article className="card group flex flex-col overflow-hidden transition-all hover:border-sky-400/45 hover:shadow-xl">
+            <div className="relative aspect-video overflow-hidden bg-navy-950">
+              <img
+                src={assetUrl('/images/game-finger-tutor.jpg')}
+                alt="Capa do Treino Guiado de Posição dos Dedos no teclado"
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                loading="lazy"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-900/90 via-navy-900/20 to-transparent" />
+              <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                <span className="badge bg-navy-950/85 text-sky-300 ring-1 ring-sky-400/40 backdrop-blur-sm">
+                  <Hand className="h-3 w-3" /> 5 Lições Guiadas
+                </span>
+                <span className="badge bg-navy-950/85 text-emerald-300 ring-1 ring-emerald-400/35 backdrop-blur-sm">
+                  Teclado ABNT2
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-1 flex-col p-5">
+              <h3 className="text-lg font-bold text-white">Posição dos Dedos</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
+                Aprenda a digitar sem olhar para o teclado usando a posição correta de cada dedo nas teclas guia{' '}
+                <strong className="text-sky-300">F</strong> e <strong className="text-sky-300">J</strong>, com mapa
+                colorido das mãos em tempo real.
+              </p>
+              <div className="mt-auto pt-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('tutor')}
+                  className="btn-primary w-full justify-center"
+                >
+                  <Keyboard className="h-4 w-4" /> Começar treino guiado
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 2: Jogo Defesa de Digitação + Ranking */}
+          <article className="card group flex flex-col overflow-hidden transition-all hover:border-sky-400/45 hover:shadow-xl">
+            <div className="relative aspect-video overflow-hidden bg-navy-950">
+              <img
+                src={assetUrl('/images/game-typing-defense.jpg')}
+                alt="Capa do Jogo Defesa de Digitação Espacial"
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                loading="lazy"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-900/90 via-navy-900/20 to-transparent" />
+              <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                <span className="badge bg-navy-950/85 text-amber-300 ring-1 ring-amber-400/40 backdrop-blur-sm">
+                  <Trophy className="h-3 w-3" /> Ranking da Turma
+                </span>
+                <span className="badge bg-navy-950/85 text-sky-300 ring-1 ring-sky-400/40 backdrop-blur-sm">
+                  Arcade · PPM
+                </span>
+              </div>
+              {myRankEntry && (
+                <div className="absolute bottom-3 right-3">
+                  <span className="badge bg-navy-950/90 text-amber-200 ring-1 ring-amber-400/45 backdrop-blur-sm">
+                    Seu recorde: #{myRankEntry.rank_position} · {myRankEntry.best_score.toLocaleString('pt-BR')} pts
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-1 flex-col p-5">
+              <h3 className="text-lg font-bold text-white">Defesa de Digitação</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
+                Destrua as palavras espaciais antes que alcancem sua nave, faça combos de velocidade e registre sua
+                pontuação automaticamente no <strong className="text-amber-300">Ranking da Turma</strong>!
+              </p>
+              <div className="mt-auto pt-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('game')}
+                  className="btn-primary w-full justify-center"
+                >
+                  <Play className="h-4 w-4" /> Jogar e ver ranking
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      ) : activeView === 'tutor' ? (
+        <TypingTutorPanel userId={userId} />
+      ) : (
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* Coluna do Jogo */}
         <div ref={stageWrapRef} className="card overflow-hidden bg-navy-950">
@@ -884,6 +1443,11 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
               <span className="badge bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/30">
                 Onda {stats.wave}
               </span>
+              {stats.bossActive && (
+                <span className="badge animate-pulse bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/50">
+                  ⚠ Chefão ativo
+                </span>
+              )}
               {stats.combo >= 5 && (
                 <span className="inline-flex items-center gap-1 font-bold text-amber-300">
                   <Flame className="h-3.5 w-3.5" /> {stats.combo}x
@@ -891,15 +1455,32 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
               )}
             </div>
 
-            <div className="flex items-center gap-1" aria-label={`Escudos restantes: ${stats.lives}`}>
-              {Array.from({ length: MAX_LIVES }).map((_, idx) => (
-                <Heart
-                  key={idx}
-                  className={`h-4 w-4 transition-all ${
-                    idx < stats.lives ? 'fill-rose-500 text-rose-500' : 'text-slate-600'
-                  }`}
-                />
-              ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={triggerEmpBlast}
+                disabled={phase !== 'playing' || stats.empCharges <= 0}
+                title="Destrói todas as palavras próximas da nave (atalho: Enter)"
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-all ${
+                  phase === 'playing' && stats.empCharges > 0
+                    ? 'border-sky-400/60 bg-sky-500/20 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.35)] hover:bg-sky-500/30'
+                    : 'cursor-not-allowed border-white/10 bg-white/5 text-slate-500'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 text-amber-300" />
+                EMP ({stats.empCharges}/{MAX_EMP_CHARGES})
+              </button>
+
+              <div className="flex items-center gap-1" aria-label={`Escudos restantes: ${stats.lives}`}>
+                {Array.from({ length: MAX_LIVES }).map((_, idx) => (
+                  <Heart
+                    key={idx}
+                    className={`h-4 w-4 transition-all ${
+                      idx < stats.lives ? 'fill-rose-500 text-rose-500' : 'text-slate-600'
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
 
@@ -943,14 +1524,16 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
                 </div>
                 <h3 className="text-2xl font-extrabold tracking-tight text-white">Defesa de Digitação</h3>
                 <p className="mt-2 max-w-md text-sm text-slate-300">
-                  Digite as palavras que caem do espaço para disparar lasers. Quanto mais rápido e sem erros você digitar,
-                  maior o multiplicador de pontos!
+                  As palavras avançam de todos os lados em direção à sua nave! A partir da{' '}
+                  <strong className="text-rose-300">Onda 4</strong>, enfrente Chefões que lançam novas palavras. Use os{' '}
+                  <strong className="text-sky-300">3 Pulsos EMP</strong> para destruir palavras próximas!
                 </p>
                 <button type="button" onClick={startGame} className="btn-primary mt-5 px-7 py-3 text-base">
                   <Play className="h-4 w-4" /> Jogar agora
                 </button>
                 <p className="mt-3 text-xs text-slate-400">
-                  Não precisa usar acentos · Pressione <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-[11px]">Esc</kbd> para pausar
+                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-[11px]">Enter</kbd> dispara Pulso EMP ·{' '}
+                  <kbd className="rounded bg-white/10 px-1.5 py-0.5 text-[11px]">Esc</kbd> pausa · Não precisa acentos
                 </p>
               </div>
             )}
@@ -1129,6 +1712,7 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
           )}
         </aside>
       </div>
+      )}
     </section>
   );
 }
