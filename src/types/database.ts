@@ -88,6 +88,15 @@ export interface Module {
   created_at?: string;
 }
 
+export interface LessonVideoItem {
+  id: string;
+  title: string;
+  url: string;
+  duration_seconds: number;
+  start_seconds: number | null;
+  end_seconds: number | null;
+}
+
 export interface Lesson {
   id: string;
   module_id: string;
@@ -97,6 +106,7 @@ export interface Lesson {
   session_at?: string | null;
   session_location?: string | null;
   video_embed_url: string | null;
+  extra_videos?: LessonVideoItem[] | null;
   material_url: string | null;
   duration_seconds: number;
   start_seconds: number | null;

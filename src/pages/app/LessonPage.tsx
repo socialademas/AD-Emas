@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CalendarCheck2, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileDown, Lock, MapPin, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileDown, Lock, MapPin, PlayCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCourseData } from '../../hooks/useCourseData';
-import type { Lesson, LessonOutline, LessonProgress } from '../../types/database';
+import type { Lesson, LessonOutline, LessonProgress, LessonVideoItem } from '../../types/database';
 import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
@@ -30,11 +30,13 @@ export default function LessonPage() {
   const [lessonLoading, setLessonLoading] = useState(true);
   const [watched, setWatched] = useState(0);
   const [detectedDuration, setDetectedDuration] = useState(0);
+  const [activeVideoIndex, setActiveVideoIndex] = useState(0);
   const [completing, setCompleting] = useState(false);
   const [absenceModalLesson, setAbsenceModalLesson] = useState<LessonOutline | null>(null);
 
   const watchedRef = useRef(0);
   const savedRef = useRef(0);
+  const watchedByVideoRef = useRef<Map<number, number>>(new Map());
 
   const mod = modules.find((m) => m.id === moduleId);
   const outline = mod?.lessons.find((l) => l.id === lessonId);
@@ -61,6 +63,8 @@ export default function LessonPage() {
     setLessonLoading(true);
     setLesson(null);
     setDetectedDuration(0);
+    setActiveVideoIndex(0);
+    watchedByVideoRef.current = new Map();
     supabase
       .from('lessons')
       .select('*')
@@ -84,6 +88,38 @@ export default function LessonPage() {
     setWatched(initialWatched);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonId, loading]);
+
+  // Playlist unificada: vídeo principal + vídeos adicionais (se houver)
+  const videoPlaylist = useMemo<LessonVideoItem[]>(() => {
+    if (!lesson) return [];
+    const list: LessonVideoItem[] = [];
+    if (lesson.video_embed_url?.trim()) {
+      list.push({
+        id: 'primary',
+        title: (lesson.extra_videos?.length ?? 0) > 0 ? 'Parte 1' : lesson.title,
+        url: lesson.video_embed_url.trim(),
+        duration_seconds: lesson.duration_seconds ?? 0,
+        start_seconds: lesson.start_seconds ?? null,
+        end_seconds: lesson.end_seconds ?? null,
+      });
+    }
+    for (let i = 0; i < (lesson.extra_videos?.length ?? 0); i++) {
+      const ev = lesson.extra_videos![i];
+      if (!ev?.url?.trim()) continue;
+      list.push({
+        id: ev.id || `extra-${i}`,
+        title: ev.title?.trim() || `Parte ${list.length + 1}`,
+        url: ev.url.trim(),
+        duration_seconds: ev.duration_seconds ?? 0,
+        start_seconds: ev.start_seconds ?? null,
+        end_seconds: ev.end_seconds ?? null,
+      });
+    }
+    return list;
+  }, [lesson]);
+
+  const safeVideoIndex = Math.min(activeVideoIndex, Math.max(0, videoPlaylist.length - 1));
+  const activeVideo = videoPlaylist[safeVideoIndex] ?? null;
 
   const isInPerson = (lesson?.lesson_type ?? outline?.lesson_type ?? 'online') === 'in_person';
   const useful = useMemo(() => {
@@ -132,10 +168,20 @@ export default function LessonPage() {
     };
   }, [lesson, saveProgress]);
 
-  const onWatchedChange = useCallback((s: number) => {
-    watchedRef.current = s;
-    setWatched(s);
-  }, []);
+  const onWatchedChange = useCallback(
+    (s: number) => {
+      const prevForVid = watchedByVideoRef.current.get(safeVideoIndex) ?? 0;
+      if (s > prevForVid) {
+        watchedByVideoRef.current.set(safeVideoIndex, s);
+      }
+      let totalAcrossVideos = 0;
+      for (const v of watchedByVideoRef.current.values()) totalAcrossVideos += v;
+      const nextTotal = Math.max(watchedRef.current, totalAcrossVideos, s);
+      watchedRef.current = nextTotal;
+      setWatched(nextTotal);
+    },
+    [safeVideoIndex],
+  );
 
   /* ------------------------- concluir ------------------------- */
 
@@ -252,7 +298,7 @@ export default function LessonPage() {
                 </Alert>
               )}
 
-              {isInPerson && !lesson.video_embed_url?.trim() ? (
+              {isInPerson && videoPlaylist.length === 0 ? (
                 <div className="card overflow-hidden p-6 sm:p-8">
                   <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
                     <div
@@ -314,26 +360,80 @@ export default function LessonPage() {
                   </div>
                 </div>
               ) : (
-                <VideoPlayer
-                  url={lesson.video_embed_url}
-                  title={lesson.title}
-                  nextLesson={
-                    nextLesson
-                      ? {
-                          title: nextLesson.title,
-                          to: `/app/curso/${course.id}/modulo/${nextLesson.moduleId}/aula/${nextLesson.id}`,
-                          locked: !nextOpenable,
-                          lockLabel: !nextOpenable ? lockReason(nextLesson) : undefined,
-                        }
-                      : null
-                  }
-                  startSeconds={lesson.start_seconds}
-                  endSeconds={lesson.end_seconds}
-                  initialWatched={initialWatched}
-                  maxWatched={useful > 0 ? useful : undefined}
-                  onWatchedChange={onWatchedChange}
-                  onDuration={(d) => setDetectedDuration((prev) => (prev === d ? prev : d))}
-                />
+                <>
+                  <VideoPlayer
+                    key={`${lesson.id}-${activeVideo?.id ?? 'empty'}`}
+                    url={activeVideo?.url ?? lesson.video_embed_url}
+                    title={
+                      videoPlaylist.length > 1 && activeVideo
+                        ? `${lesson.title} — ${activeVideo.title}`
+                        : lesson.title
+                    }
+                    nextLesson={
+                      nextLesson
+                        ? {
+                            title: nextLesson.title,
+                            to: `/app/curso/${course.id}/modulo/${nextLesson.moduleId}/aula/${nextLesson.id}`,
+                            locked: !nextOpenable,
+                            lockLabel: !nextOpenable ? lockReason(nextLesson) : undefined,
+                          }
+                        : null
+                    }
+                    startSeconds={activeVideo ? activeVideo.start_seconds : lesson.start_seconds}
+                    endSeconds={activeVideo ? activeVideo.end_seconds : lesson.end_seconds}
+                    initialWatched={safeVideoIndex === 0 ? initialWatched : (watchedByVideoRef.current.get(safeVideoIndex) ?? 0)}
+                    maxWatched={useful > 0 ? useful : undefined}
+                    onWatchedChange={onWatchedChange}
+                    onDuration={(d) => setDetectedDuration((prev) => (prev === d ? prev : d))}
+                  />
+
+                  {videoPlaylist.length > 1 && (
+                    <div className="card mt-3 p-3.5">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                          Vídeos desta aula ({safeVideoIndex + 1}/{videoPlaylist.length})
+                        </span>
+                        {safeVideoIndex < videoPlaylist.length - 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveVideoIndex((i) => Math.min(videoPlaylist.length - 1, i + 1))}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:text-sky-200"
+                          >
+                            Próximo vídeo <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {videoPlaylist.map((vid, idx) => {
+                          const isCurrent = idx === safeVideoIndex;
+                          const vidDur = usefulDuration(vid);
+                          return (
+                            <button
+                              key={vid.id}
+                              type="button"
+                              onClick={() => setActiveVideoIndex(idx)}
+                              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                                isCurrent
+                                  ? 'border-sky-400/60 bg-sky-500/15 text-white'
+                                  : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <PlayCircle
+                                className={`h-4 w-4 shrink-0 ${isCurrent ? 'text-sky-300' : 'text-slate-400'}`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate font-semibold">{vid.title}</p>
+                                {vidDur > 0 && (
+                                  <p className="text-[11px] text-slate-400">{formatSeconds(vidDur)}</p>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -408,7 +508,7 @@ export default function LessonPage() {
                 </div>
               </div>
 
-              {isInPerson && lesson.video_embed_url?.trim() && (
+              {isInPerson && videoPlaylist.length > 0 && (
                 <Alert type={completed ? 'success' : 'info'} className="mt-4">
                   {completed
                     ? `Presença confirmada pela coordenação${
@@ -419,7 +519,7 @@ export default function LessonPage() {
               )}
 
               {!isInPerson && !completed &&
-                (!lesson.video_embed_url?.trim() ? (
+                (videoPlaylist.length === 0 ? (
                   <Alert type="info" className="mt-4">
                     {isAdmin ? (
                       <>

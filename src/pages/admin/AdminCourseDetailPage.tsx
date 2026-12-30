@@ -34,7 +34,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { canManageCourseExams, canManageCourseStudents } from '../../lib/permissions';
 import { exportStudentsExcel, exportStudentsPdf, type StudentExportRow } from '../../lib/exportReports';
 import { logActivity } from '../../lib/activityLog';
-import type { Course, Enrollment, Lesson, LessonProgress, LessonType, Module, Profile, ReleaseMode, StudyModality } from '../../types/database';
+import type { Course, Enrollment, Lesson, LessonProgress, LessonType, LessonVideoItem, Module, Profile, ReleaseMode, StudyModality } from '../../types/database';
 import { STUDY_MODALITY_OPTIONS } from '../../types/database';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import VideoPlayer from '../../components/VideoPlayer';
@@ -66,6 +66,15 @@ interface ModuleForm {
   is_hidden: boolean;
 }
 
+interface ExtraVideoForm {
+  id: string;
+  title: string;
+  url: string;
+  duration_seconds: string;
+  start_seconds: string;
+  end_seconds: string;
+}
+
 interface LessonForm {
   id?: string;
   module_id: string;
@@ -75,6 +84,7 @@ interface LessonForm {
   session_at_local: string;
   session_location: string;
   video_embed_url: string;
+  extra_videos: ExtraVideoForm[];
   material_url: string;
   duration_seconds: string;
   start_seconds: string;
@@ -94,6 +104,7 @@ function emptyLesson(moduleId: string): LessonForm {
     session_at_local: '',
     session_location: '',
     video_embed_url: '',
+    extra_videos: [],
     material_url: '',
     duration_seconds: '0',
     start_seconds: '',
@@ -368,6 +379,14 @@ export default function AdminCourseDetailPage() {
       session_at_local: isoToLocalInput(l.session_at ?? null),
       session_location: l.session_location ?? '',
       video_embed_url: l.video_embed_url ?? '',
+      extra_videos: (l.extra_videos ?? []).map((v, idx) => ({
+        id: v.id || `vid-${idx + 2}`,
+        title: v.title ?? '',
+        url: v.url ?? '',
+        duration_seconds: String(v.duration_seconds ?? 0),
+        start_seconds: v.start_seconds != null ? String(v.start_seconds) : '',
+        end_seconds: v.end_seconds != null ? String(v.end_seconds) : '',
+      })),
       material_url: l.material_url ?? '',
       duration_seconds: String(l.duration_seconds ?? 0),
       start_seconds: l.start_seconds != null ? String(l.start_seconds) : '',
@@ -412,6 +431,31 @@ export default function AdminCourseDetailPage() {
       sessionLocation = lessonForm.session_location.trim() || null;
     }
 
+    // Valida e normaliza vídeos adicionais da aula
+    const extraVideosClean: LessonVideoItem[] = [];
+    for (let i = 0; i < lessonForm.extra_videos.length; i++) {
+      const ev = lessonForm.extra_videos[i];
+      const urlClean = ev.url.trim();
+      if (!urlClean) continue;
+      const evDur = parseOptionalInt(ev.duration_seconds) ?? 0;
+      const evStart = parseOptionalInt(ev.start_seconds);
+      const evEnd = parseOptionalInt(ev.end_seconds);
+      if ((evStart != null && evEnd == null) || (evStart == null && evEnd != null)) {
+        return toast('error', `Vídeo ${i + 2}: preencha tanto o início quanto o fim do trecho (ou deixe ambos em branco).`);
+      }
+      if (evStart != null && evEnd != null && evEnd <= evStart) {
+        return toast('error', `Vídeo ${i + 2}: o segundo final deve ser maior que o inicial.`);
+      }
+      extraVideosClean.push({
+        id: ev.id || `vid-${Date.now()}-${i + 2}`,
+        title: ev.title.trim() || `Vídeo ${i + 2}`,
+        url: urlClean,
+        duration_seconds: evDur,
+        start_seconds: evStart,
+        end_seconds: evEnd,
+      });
+    }
+
     setSavingLesson(true);
     const modLessons = lessons.filter((x) => x.module_id === lessonForm.module_id);
     const payload = {
@@ -422,6 +466,7 @@ export default function AdminCourseDetailPage() {
       session_at: sessionAtIso,
       session_location: sessionLocation,
       video_embed_url: lessonForm.video_embed_url.trim() || null,
+      extra_videos: extraVideosClean,
       material_url: lessonForm.material_url.trim() || null,
       duration_seconds: duration,
       start_seconds: startSec,
@@ -880,6 +925,11 @@ export default function AdminCourseDetailPage() {
                               <span className="font-medium">{l.title}</span>
                               <LessonTypeBadge type={l.lesson_type} showOnline />
                               <ReleaseBadge mode={l.release_mode} releaseAt={l.release_at} />
+                              {(l.extra_videos?.length ?? 0) > 0 && (
+                                <span className="badge bg-sky-500/15 text-sky-200 ring-1 ring-sky-400/35">
+                                  <PlaySquare className="h-3 w-3" /> {(l.video_embed_url?.trim() ? 1 : 0) + (l.extra_videos?.length ?? 0)} vídeos
+                                </span>
+                              )}
                               {hasClip(l) && (
                                 <span className="badge bg-sky-500/10 text-sky-300 ring-1 ring-sky-500/25">
                                   Recorte {formatSeconds(l.start_seconds)}–{formatSeconds(l.end_seconds)}
@@ -1520,6 +1570,204 @@ export default function AdminCourseDetailPage() {
                 onChange={(e) => setLessonForm({ ...lessonForm, end_seconds: e.target.value })}
               />
             </div>
+          </div>
+
+          {/* Vídeos adicionais da mesma aula */}
+          <div className="rounded-xl border border-white/10 bg-navy-950/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="label mb-0">Vídeos adicionais desta aula (opcional)</span>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Adicione quantos vídeos extras quiser (ex.: Parte 2, Exercício Prático, Revisão).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() =>
+                  setLessonForm((prev) => ({
+                    ...prev,
+                    extra_videos: [
+                      ...prev.extra_videos,
+                      {
+                        id: `vid-${Date.now()}-${prev.extra_videos.length + 2}`,
+                        title: `Parte ${prev.extra_videos.length + 2}`,
+                        url: '',
+                        duration_seconds: '0',
+                        start_seconds: '',
+                        end_seconds: '',
+                      },
+                    ],
+                  }))
+                }
+              >
+                <Plus className="h-3.5 w-3.5" /> Adicionar vídeo
+              </button>
+            </div>
+
+            {lessonForm.extra_videos.length > 0 && (
+              <div className="mt-3 space-y-3">
+                {lessonForm.extra_videos.map((ev, idx) => (
+                  <div key={ev.id} className="rounded-xl border border-white/10 bg-navy-900/70 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                        Vídeo {idx + 2}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            setLessonForm((prev) => {
+                              const arr = [...prev.extra_videos];
+                              [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+                              return { ...prev, extra_videos: arr };
+                            })
+                          }
+                          title="Mover para cima"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          disabled={idx === lessonForm.extra_videos.length - 1}
+                          onClick={() =>
+                            setLessonForm((prev) => {
+                              const arr = [...prev.extra_videos];
+                              [arr[idx + 1], arr[idx]] = [arr[idx], arr[idx + 1]];
+                              return { ...prev, extra_videos: arr };
+                            })
+                          }
+                          title="Mover para baixo"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger btn-sm"
+                          onClick={() =>
+                            setLessonForm((prev) => ({
+                              ...prev,
+                              extra_videos: prev.extra_videos.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          title="Remover vídeo"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="label text-xs" htmlFor={`ev-title-${ev.id}`}>
+                          Título do vídeo
+                        </label>
+                        <input
+                          id={`ev-title-${ev.id}`}
+                          className="input"
+                          placeholder={`Ex.: Parte ${idx + 2} — Exercício prático`}
+                          value={ev.title}
+                          onChange={(e) =>
+                            setLessonForm((prev) => ({
+                              ...prev,
+                              extra_videos: prev.extra_videos.map((item, i) =>
+                                i === idx ? { ...item, title: e.target.value } : item,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="label text-xs" htmlFor={`ev-url-${ev.id}`}>
+                          Link do vídeo *
+                        </label>
+                        <input
+                          id={`ev-url-${ev.id}`}
+                          className="input"
+                          placeholder="https://www.youtube.com/watch?v=... ou Vimeo / .mp4"
+                          value={ev.url}
+                          onChange={(e) =>
+                            setLessonForm((prev) => ({
+                              ...prev,
+                              extra_videos: prev.extra_videos.map((item, i) =>
+                                i === idx ? { ...item, url: e.target.value } : item,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="label text-xs" htmlFor={`ev-dur-${ev.id}`}>
+                          Duração (segundos)
+                        </label>
+                        <input
+                          id={`ev-dur-${ev.id}`}
+                          type="number"
+                          min={0}
+                          className="input"
+                          value={ev.duration_seconds}
+                          onChange={(e) =>
+                            setLessonForm((prev) => ({
+                              ...prev,
+                              extra_videos: prev.extra_videos.map((item, i) =>
+                                i === idx ? { ...item, duration_seconds: e.target.value } : item,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="label text-xs" htmlFor={`ev-start-${ev.id}`}>
+                            Início (s)
+                          </label>
+                          <input
+                            id={`ev-start-${ev.id}`}
+                            type="number"
+                            min={0}
+                            className="input"
+                            placeholder="Opcional"
+                            value={ev.start_seconds}
+                            onChange={(e) =>
+                              setLessonForm((prev) => ({
+                                ...prev,
+                                extra_videos: prev.extra_videos.map((item, i) =>
+                                  i === idx ? { ...item, start_seconds: e.target.value } : item,
+                                ),
+                              }))
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label className="label text-xs" htmlFor={`ev-end-${ev.id}`}>
+                            Fim (s)
+                          </label>
+                          <input
+                            id={`ev-end-${ev.id}`}
+                            type="number"
+                            min={0}
+                            className="input"
+                            placeholder="Opcional"
+                            value={ev.end_seconds}
+                            onChange={(e) =>
+                              setLessonForm((prev) => ({
+                                ...prev,
+                                extra_videos: prev.extra_videos.map((item, i) =>
+                                  i === idx ? { ...item, end_seconds: e.target.value } : item,
+                                ),
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Modo de liberação */}
