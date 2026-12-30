@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Unlock,
   User,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -61,6 +62,7 @@ export default function AdminMessagesPage() {
 
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
+  const [unlockingAbsence, setUnlockingAbsence] = useState(false);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async (silent = false) => {
@@ -193,6 +195,36 @@ export default function AdminMessagesPage() {
     setSelectedKey(key);
     setMobileShowThread(true);
     setReplyText('');
+  };
+
+  const handleUnlockAbsence = async () => {
+    if (!activeThread || unlockingAbsence) return;
+    setUnlockingAbsence(true);
+    const unlockUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const { error: err } = await supabase
+      .from('enrollments')
+      .update({ absence_unlocked_until: unlockUntil })
+      .eq('user_id', activeThread.studentId)
+      .eq('course_id', activeThread.courseId);
+    setUnlockingAbsence(false);
+    if (err) {
+      toast('error', `Não foi possível liberar o bloqueio: ${err.message}`);
+      return;
+    }
+    void logActivity({
+      action: 'enrollment.modality_change',
+      entityType: 'enrollments',
+      entityId: activeThread.courseId,
+      entityLabel: `Desbloqueio +24h — ${activeThread.student?.full_name ?? 'Aluno'}`,
+      details: {
+        course: activeThread.course?.title ?? activeThread.courseId,
+        unlocked_until: unlockUntil,
+      },
+    });
+    toast(
+      'success',
+      `Bloqueio por ausência liberado por +24h para ${activeThread.student?.full_name || 'o aluno'}!`,
+    );
   };
 
   const handleSendReply = async (e: FormEvent) => {
@@ -459,15 +491,27 @@ export default function AdminMessagesPage() {
                       </div>
                     </div>
 
-                    {activeThread.status === 'waiting' ? (
-                      <span className="badge bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40">
-                        <Clock className="h-3 w-3" /> Aguardando resposta
-                      </span>
-                    ) : (
-                      <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
-                        <CheckCircle2 className="h-3 w-3" /> Respondida
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleUnlockAbsence()}
+                        disabled={unlockingAbsence}
+                        className="btn-secondary btn-sm"
+                        title="Conceder +24h para o aluno concluir aulas bloqueadas por ausência"
+                      >
+                        {unlockingAbsence ? <Spinner className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5 text-emerald-300" />}
+                        Liberar +24h
+                      </button>
+                      {activeThread.status === 'waiting' ? (
+                        <span className="badge bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40">
+                          <Clock className="h-3 w-3" /> Aguardando resposta
+                        </span>
+                      ) : (
+                        <span className="badge bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+                          <CheckCircle2 className="h-3 w-3" /> Respondida
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

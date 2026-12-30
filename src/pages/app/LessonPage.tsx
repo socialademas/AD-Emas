@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CalendarCheck2, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileDown, Lock, MapPin, ShieldCheck } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileDown, Lock, MapPin, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCourseData } from '../../hooks/useCourseData';
-import type { Lesson, LessonProgress } from '../../types/database';
+import type { Lesson, LessonOutline, LessonProgress } from '../../types/database';
 import VideoPlayer from '../../components/VideoPlayer';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import LessonList from '../../components/LessonList';
 import LessonNotes from '../../components/LessonNotes';
 import CourseChatBox from '../../components/CourseChatBox';
+import AbsenceLockModal from '../../components/AbsenceLockModal';
 import { HiddenBadge, LessonTypeBadge, ReleaseBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
-import { hasClip, lessonStatus, lockReason, requiredSeconds, usefulDuration } from '../../lib/progress';
+import { ABSENCE_LOCK_MESSAGE, hasClip, lessonStatus, lockReason, requiredSeconds, usefulDuration } from '../../lib/progress';
 import { formatDateTime, formatSeconds, formatSessionDateTime, isUuid } from '../../lib/format';
 
 const SAVE_INTERVAL_MS = 10_000;
@@ -23,13 +24,14 @@ export default function LessonPage() {
   const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
-  const { course, modules, progressMap, loading, error, upsertLocalProgress } = useCourseData(courseId);
+  const { course, modules, progressMap, absenceLock, loading, error, upsertLocalProgress } = useCourseData(courseId);
 
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [lessonLoading, setLessonLoading] = useState(true);
   const [watched, setWatched] = useState(0);
   const [detectedDuration, setDetectedDuration] = useState(0);
   const [completing, setCompleting] = useState(false);
+  const [absenceModalLesson, setAbsenceModalLesson] = useState<LessonOutline | null>(null);
 
   const watchedRef = useRef(0);
   const savedRef = useRef(0);
@@ -38,7 +40,15 @@ export default function LessonPage() {
   const outline = mod?.lessons.find((l) => l.id === lessonId);
   const progress = lessonId ? progressMap.get(lessonId) : undefined;
   const status = outline ? lessonStatus(outline, progress) : 'locked';
-  const canOpen = Boolean(outline) && (status !== 'locked' || isAdmin);
+  const isAbsenceLocked = !isAdmin && Boolean(outline && absenceLock.lockedLessonIds.has(outline.id));
+  const canOpen = Boolean(outline) && !isAbsenceLocked && (status !== 'locked' || isAdmin);
+
+  // Abre automaticamente o pop-up com chat integrado se o aluno acessar uma aula bloqueada por ausência
+  useEffect(() => {
+    if (isAbsenceLocked && outline) {
+      setAbsenceModalLesson(outline);
+    }
+  }, [isAbsenceLocked, outline]);
 
   // carrega a aula completa (com link do vídeo). RLS só devolve se liberada (ou admin).
   useEffect(() => {
@@ -136,7 +146,9 @@ export default function LessonPage() {
   const flatIndex = flatLessons.findIndex((l) => l.id === lessonId);
   const prevLesson = flatIndex > 0 ? flatLessons[flatIndex - 1] : null;
   const nextLesson = flatIndex >= 0 ? flatLessons[flatIndex + 1] ?? null : null;
-  const nextOpenable = nextLesson && (isAdmin || lessonStatus(nextLesson, progressMap.get(nextLesson.id)) !== 'locked');
+  const nextAbsenceLocked = Boolean(nextLesson && !isAdmin && absenceLock.lockedLessonIds.has(nextLesson.id));
+  const nextOpenable =
+    nextLesson && !nextAbsenceLocked && (isAdmin || lessonStatus(nextLesson, progressMap.get(nextLesson.id)) !== 'locked');
 
   const completeLesson = async () => {
     if (!user || !lessonId || !canComplete || isInPerson) return;
@@ -188,7 +200,30 @@ export default function LessonPage() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
-          {!canOpen ? (
+          {isAbsenceLocked ? (
+            <div className="card grid aspect-video place-items-center border-red-400/35 bg-red-500/[0.06] p-6 text-center">
+              <div className="max-w-md">
+                <ShieldAlert className="mx-auto h-12 w-12 text-red-400" />
+                <h2 className="mt-4 text-xl font-bold text-white">{ABSENCE_LOCK_MESSAGE}</h2>
+                <p className="mt-2 text-sm text-slate-300">
+                  O prazo de 24 horas após o lançamento da aula foi excedido. Entre em contato com o professor pelo chat
+                  para solicitar a liberação.
+                </p>
+                <div className="mt-6 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setAbsenceModalLesson(outline)}
+                  >
+                    Abrir chat com o professor
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => navigate(basePath)}>
+                    Voltar ao módulo
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : !canOpen ? (
             <div className="card grid aspect-video place-items-center p-6 text-center">
               <div>
                 <Lock className="mx-auto h-12 w-12 text-slate-500" />
@@ -447,7 +482,15 @@ export default function LessonPage() {
                   <span />
                 )}
                 {nextLesson &&
-                  (nextOpenable ? (
+                  (nextAbsenceLocked ? (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      onClick={() => setAbsenceModalLesson(nextLesson)}
+                    >
+                      <ShieldAlert className="h-4 w-4" /> Próxima: Bloqueio por ausência
+                    </button>
+                  ) : nextOpenable ? (
                     <Link to={`/app/curso/${course.id}/modulo/${nextLesson.moduleId}/aula/${nextLesson.id}`} className="btn-secondary">
                       Próxima aula <ChevronRight className="h-4 w-4" />
                     </Link>
@@ -474,11 +517,26 @@ export default function LessonPage() {
                 isAdmin={isAdmin}
                 activeId={lessonId}
                 compact
+                absenceLockedIds={absenceLock.lockedLessonIds}
+                onAbsenceLockedClick={(l) => setAbsenceModalLesson(l)}
               />
             </div>
           </div>
         </aside>
       </div>
+
+      {user && (
+        <AbsenceLockModal
+          open={Boolean(absenceModalLesson)}
+          onClose={() => setAbsenceModalLesson(null)}
+          courseId={course.id}
+          studentId={user.id}
+          instructorName={course.instructor_name}
+          blockedLesson={absenceModalLesson}
+          absenceLock={absenceLock}
+          lessons={flatLessons}
+        />
+      )}
     </div>
   );
 }

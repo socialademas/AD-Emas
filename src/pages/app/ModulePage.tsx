@@ -1,17 +1,22 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Layers } from 'lucide-react';
+import { Layers, ShieldAlert } from 'lucide-react';
 import { useCourseData } from '../../hooks/useCourseData';
 import { useAuth } from '../../contexts/AuthContext';
+import type { LessonOutline } from '../../types/database';
+import { ABSENCE_LOCK_MESSAGE } from '../../lib/progress';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import LessonList from '../../components/LessonList';
+import AbsenceLockModal from '../../components/AbsenceLockModal';
 import { HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader } from '../../components/ui';
 
 export default function ModulePage() {
   const { courseId, moduleId } = useParams();
-  const { isAdmin } = useAuth();
-  const { course, modules, progressMap, loading, error } = useCourseData(courseId);
+  const { user, isAdmin } = useAuth();
+  const { course, modules, orderedLessons, progressMap, absenceLock, loading, error } = useCourseData(courseId);
+  const [blockedModalLesson, setBlockedModalLesson] = useState<LessonOutline | null>(null);
 
   if (loading) return <PageLoader />;
   if (error) return <Alert>{error}</Alert>;
@@ -39,6 +44,24 @@ export default function ModulePage() {
           { label: mod.title },
         ]}
       />
+
+      {absenceLock.triggerLesson && !isAdmin && (
+        <Alert type="error" className="mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2 font-semibold">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              {ABSENCE_LOCK_MESSAGE}
+            </span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm shrink-0"
+              onClick={() => setBlockedModalLesson(absenceLock.triggerLesson)}
+            >
+              Falar com o professor
+            </button>
+          </div>
+        </Alert>
+      )}
 
       <section className="card mb-6 p-5 sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">Módulo {index + 1}</p>
@@ -71,6 +94,8 @@ export default function ModulePage() {
         progressMap={progressMap}
         basePath={`/app/curso/${course.id}/modulo/${mod.id}`}
         isAdmin={isAdmin}
+        absenceLockedIds={absenceLock.lockedLessonIds}
+        onAbsenceLockedClick={(l) => setBlockedModalLesson(l)}
       />
 
       <div className="mt-8 flex flex-wrap justify-between gap-3">
@@ -87,6 +112,19 @@ export default function ModulePage() {
           </Link>
         )}
       </div>
+
+      {user && (
+        <AbsenceLockModal
+          open={Boolean(blockedModalLesson)}
+          onClose={() => setBlockedModalLesson(null)}
+          courseId={course.id}
+          studentId={user.id}
+          instructorName={course.instructor_name}
+          blockedLesson={blockedModalLesson}
+          absenceLock={absenceLock}
+          lessons={orderedLessons}
+        />
+      )}
     </div>
   );
 }

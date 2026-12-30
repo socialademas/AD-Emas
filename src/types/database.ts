@@ -70,6 +70,7 @@ export interface Enrollment {
   course_id: string;
   status: EnrollmentStatus;
   study_modality?: StudyModality | null;
+  absence_unlocked_until?: string | null;
   requested_at: string;
   reviewed_at: string | null;
   reviewed_by: string | null;
@@ -103,6 +104,7 @@ export interface Lesson {
   order_index: number;
   release_mode: ReleaseMode;
   release_at: string | null;
+  launched_at?: string | null;
   created_at?: string;
 }
 
@@ -121,6 +123,7 @@ export interface LessonOutline {
   order_index: number;
   release_mode: ReleaseMode;
   release_at: string | null;
+  launched_at?: string | null;
   is_available: boolean;
 }
 

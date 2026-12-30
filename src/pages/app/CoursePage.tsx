@@ -15,28 +15,31 @@ import {
   PlayCircle,
   RotateCcw,
   Send,
+  ShieldAlert,
   XCircle,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useCourseData } from '../../hooks/useCourseData';
 import { useAuth } from '../../contexts/AuthContext';
-import type { CourseExam, Enrollment, ExamAttempt, StudyModality } from '../../types/database';
+import type { CourseExam, Enrollment, ExamAttempt, LessonOutline, StudyModality } from '../../types/database';
 import ProgressBar from '../../components/ProgressBar';
 import Breadcrumbs from '../../components/Breadcrumbs';
 import CourseChatBox from '../../components/CourseChatBox';
+import AbsenceLockModal from '../../components/AbsenceLockModal';
 import { CourseStatusBadge, HiddenBadge } from '../../components/Badges';
 import { Alert, EmptyState, PageLoader, Spinner, useToast } from '../../components/ui';
-import { lessonStatus } from '../../lib/progress';
+import { ABSENCE_LOCK_MESSAGE, lessonStatus } from '../../lib/progress';
 import { assetUrl } from '../../lib/format';
 
 export default function CoursePage() {
   const { courseId } = useParams();
   const { user, isAdmin } = useAuth();
   const toast = useToast();
-  const { course, publicCourse, enrollment, setEnrollment, modules, progressMap, totals, loading, error, reload } =
+  const { course, publicCourse, enrollment, setEnrollment, modules, orderedLessons, progressMap, totals, absenceLock, loading, error, reload } =
     useCourseData(courseId);
   const [submitting, setSubmitting] = useState(false);
   const [selectedModality, setSelectedModality] = useState<StudyModality>('presencial');
+  const [blockedModalLesson, setBlockedModalLesson] = useState<LessonOutline | null>(null);
   const [courseExam, setCourseExam] = useState<CourseExam | null>(null);
   const [bestExamAttempt, setBestExamAttempt] = useState<ExamAttempt | null>(null);
 
@@ -313,13 +316,19 @@ export default function CoursePage() {
       </EmptyState>
     );
 
-  // próxima aula disponível ainda não concluída
-  let next: { moduleId: string; lessonId: string; title: string } | null = null;
+  // próxima aula disponível ainda não concluída (respeitando bloqueio por ausência)
+  let next: { moduleId: string; lessonId: string; title: string; absenceLocked: boolean; outline: LessonOutline } | null = null;
   for (const m of modules) {
     for (const l of m.lessons) {
       const st = lessonStatus(l, progressMap.get(l.id));
       if (st === 'available') {
-        next = { moduleId: m.id, lessonId: l.id, title: l.title };
+        next = {
+          moduleId: m.id,
+          lessonId: l.id,
+          title: l.title,
+          absenceLocked: !isAdmin && absenceLock.lockedLessonIds.has(l.id),
+          outline: l,
+        };
         break;
       }
     }
@@ -329,6 +338,24 @@ export default function CoursePage() {
   return (
     <div className="animate-fade-up">
       <Breadcrumbs items={[{ label: 'Meus Cursos', to: '/app' }, { label: course.title }]} />
+
+      {absenceLock.triggerLesson && !isAdmin && (
+        <Alert type="error" className="mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2 font-semibold">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              {ABSENCE_LOCK_MESSAGE}
+            </span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm shrink-0"
+              onClick={() => setBlockedModalLesson(absenceLock.triggerLesson)}
+            >
+              Abrir chat com o professor
+            </button>
+          </div>
+        </Alert>
+      )}
 
       <section className="card mb-8 overflow-hidden">
         <div className="grid gap-0 md:grid-cols-[minmax(0,360px)_1fr]">
@@ -353,17 +380,27 @@ export default function CoursePage() {
                 label="Evolução geral do curso"
                 detail={`${totals.completed} de ${totals.total} aulas concluídas`}
               />
-              {next && (
-                <Link
-                  to={`/app/curso/${course.id}/modulo/${next.moduleId}/aula/${next.lessonId}`}
-                  className="btn-primary mt-4 max-w-full"
-                >
-                  <PlayCircle className="h-4 w-4 shrink-0" />
-                  <span className="truncate">
-                    {totals.completed > 0 ? 'Continuar' : 'Começar'}: {next.title}
-                  </span>
-                </Link>
-              )}
+              {next &&
+                (next.absenceLocked ? (
+                  <button
+                    type="button"
+                    onClick={() => setBlockedModalLesson(next.outline)}
+                    className="btn-danger mt-4 max-w-full"
+                  >
+                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Bloqueio por ausência — Falar com o professor</span>
+                  </button>
+                ) : (
+                  <Link
+                    to={`/app/curso/${course.id}/modulo/${next.moduleId}/aula/${next.lessonId}`}
+                    className="btn-primary mt-4 max-w-full"
+                  >
+                    <PlayCircle className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      {totals.completed > 0 ? 'Continuar' : 'Começar'}: {next.title}
+                    </span>
+                  </Link>
+                ))}
             </div>
           </div>
         </div>
@@ -476,9 +513,22 @@ export default function CoursePage() {
             courseId={course.id}
             studentId={user.id}
             instructorName={course.instructor_name}
-            lessons={modules.flatMap((m) => m.lessons)}
+            lessons={orderedLessons}
           />
         </section>
+      )}
+
+      {user && (
+        <AbsenceLockModal
+          open={Boolean(blockedModalLesson)}
+          onClose={() => setBlockedModalLesson(null)}
+          courseId={course.id}
+          studentId={user.id}
+          instructorName={course.instructor_name}
+          blockedLesson={blockedModalLesson}
+          absenceLock={absenceLock}
+          lessons={orderedLessons}
+        />
       )}
     </div>
   );

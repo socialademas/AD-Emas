@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import type { Course, Enrollment, LessonOutline, LessonProgress, Module } from '../types/database';
-import { completedCount, percent } from '../lib/progress';
+import { completedCount, computeAbsenceLock, percent } from '../lib/progress';
 import { isUuid } from '../lib/format';
 
 export interface ModuleWithLessons extends Module {
@@ -130,6 +130,21 @@ export function useCourseData(courseId: string | undefined) {
     return { total: visibleIds.length, completed: done, percent: percent(done, visibleIds.length) };
   }, [modulesWithLessons, progressMap]);
 
+  const orderedLessons = useMemo(
+    () => modulesWithLessons.flatMap((m) => m.lessons),
+    [modulesWithLessons],
+  );
+
+  const absenceLock = useMemo(
+    () =>
+      computeAbsenceLock(orderedLessons, progressMap, {
+        isAdmin,
+        enrollmentStartIso: enrollment?.reviewed_at ?? enrollment?.created_at ?? null,
+        absenceUnlockedUntil: enrollment?.absence_unlocked_until ?? null,
+      }),
+    [orderedLessons, progressMap, isAdmin, enrollment],
+  );
+
   const upsertLocalProgress = useCallback((p: LessonProgress) => {
     setProgress((prev) => {
       const idx = prev.findIndex((x) => x.lesson_id === p.lesson_id);
@@ -147,8 +162,10 @@ export function useCourseData(courseId: string | undefined) {
     setEnrollment,
     modules: modulesWithLessons,
     lessons,
+    orderedLessons,
     progressMap,
     totals,
+    absenceLock,
     loading,
     error,
     reload: load,

@@ -934,6 +934,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           order_index: Number(raw.order_index ?? 0),
           release_mode: (raw.release_mode as ReleaseMode) ?? 'locked',
           release_at: (raw.release_at as string | null) ?? null,
+          launched_at:
+            raw.release_mode === 'scheduled'
+              ? ((raw.release_at as string | null) ?? null)
+              : raw.release_mode === 'unlocked'
+                ? ((raw.launched_at as string | null) ?? nowIso)
+                : null,
           created_at: nowIso,
         };
         db.lessons.push(row);
@@ -1495,6 +1501,9 @@ export const localSupabaseClient = {
           order_index: l.order_index,
           release_mode: l.release_mode,
           release_at: l.release_at,
+          launched_at:
+            l.launched_at ??
+            (l.release_mode === 'scheduled' ? l.release_at : l.release_mode === 'unlocked' ? (l.created_at ?? null) : null),
           is_available: isLessonReleased(l.release_mode, l.release_at),
         }));
       return { data: outlines, error: null };
