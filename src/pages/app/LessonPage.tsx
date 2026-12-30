@@ -31,12 +31,14 @@ export default function LessonPage() {
   const [watched, setWatched] = useState(0);
   const [detectedDuration, setDetectedDuration] = useState(0);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const [watchedByVideo, setWatchedByVideo] = useState<Record<string, number>>({});
+  const [detectedByVideo, setDetectedByVideo] = useState<Record<string, number>>({});
   const [completing, setCompleting] = useState(false);
   const [absenceModalLesson, setAbsenceModalLesson] = useState<LessonOutline | null>(null);
 
   const watchedRef = useRef(0);
   const savedRef = useRef(0);
-  const watchedByVideoRef = useRef<Map<number, number>>(new Map());
+  const watchedByVideoRef = useRef<Record<string, number>>({});
 
   const mod = modules.find((m) => m.id === moduleId);
   const outline = mod?.lessons.find((l) => l.id === lessonId);
@@ -64,7 +66,9 @@ export default function LessonPage() {
     setLesson(null);
     setDetectedDuration(0);
     setActiveVideoIndex(0);
-    watchedByVideoRef.current = new Map();
+    setDetectedByVideo({});
+    setWatchedByVideo({});
+    watchedByVideoRef.current = {};
     supabase
       .from('lessons')
       .select('*')
@@ -80,12 +84,34 @@ export default function LessonPage() {
     };
   }, [lessonId]);
 
-  // inicializa o tempo assistido com o valor salvo
+  // inicializa o tempo assistido com o valor salvo (e progresso individual por vídeo no localStorage)
   const initialWatched = progress?.watched_seconds ?? 0;
   useEffect(() => {
     watchedRef.current = initialWatched;
     savedRef.current = initialWatched;
     setWatched(initialWatched);
+
+    if (user && lessonId) {
+      try {
+        const raw = window.localStorage.getItem(`ad_emas_vid_prog_${user.id}_${lessonId}`);
+        const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        const safeMap: Record<string, number> = {};
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === 'number' && Number.isFinite(v) && v >= 0) safeMap[k] = v;
+          }
+        }
+        if (initialWatched > 0 && (safeMap.primary ?? 0) < initialWatched) {
+          safeMap.primary = initialWatched;
+        }
+        watchedByVideoRef.current = safeMap;
+        setWatchedByVideo(safeMap);
+      } catch {
+        const fallback: Record<string, number> = initialWatched > 0 ? { primary: initialWatched } : {};
+        watchedByVideoRef.current = fallback;
+        setWatchedByVideo(fallback);
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonId, loading]);
 
@@ -96,7 +122,7 @@ export default function LessonPage() {
     if (lesson.video_embed_url?.trim()) {
       list.push({
         id: 'primary',
-        title: (lesson.extra_videos?.length ?? 0) > 0 ? 'Parte 1' : lesson.title,
+        title: lesson.title,
         url: lesson.video_embed_url.trim(),
         duration_seconds: lesson.duration_seconds ?? 0,
         start_seconds: lesson.start_seconds ?? null,
@@ -108,7 +134,7 @@ export default function LessonPage() {
       if (!ev?.url?.trim()) continue;
       list.push({
         id: ev.id || `extra-${i}`,
-        title: ev.title?.trim() || `Parte ${list.length + 1}`,
+        title: ev.title?.trim() || `Vídeo ${list.length + 1}`,
         url: ev.url.trim(),
         duration_seconds: ev.duration_seconds ?? 0,
         start_seconds: ev.start_seconds ?? null,
@@ -122,6 +148,23 @@ export default function LessonPage() {
   const activeVideo = videoPlaylist[safeVideoIndex] ?? null;
 
   const isInPerson = (lesson?.lesson_type ?? outline?.lesson_type ?? 'online') === 'in_person';
+  const completed = Boolean(progress?.completed);
+
+  // Calcula status individual de conclusão de cada vídeo da aula (50% do tempo útil de cada vídeo)
+  const videoCompletionStats = useMemo(() => {
+    return videoPlaylist.map((vid) => {
+      const configuredUseful = usefulDuration(vid);
+      const vidUseful = configuredUseful > 0 ? configuredUseful : (detectedByVideo[vid.id] ?? 0);
+      const vidRequired = requiredSeconds(vidUseful);
+      const vidWatched = watchedByVideo[vid.id] ?? (vid.id === 'primary' ? watched : 0);
+      const done = completed || (vidUseful > 0 && vidWatched >= Math.max(1, vidRequired));
+      return { id: vid.id, useful: vidUseful, required: vidRequired, watched: vidWatched, done };
+    });
+  }, [videoPlaylist, detectedByVideo, watchedByVideo, watched, completed]);
+
+  const completedVideosCount = videoCompletionStats.filter((v) => v.done).length;
+  const activeVideoStat = videoCompletionStats[safeVideoIndex] ?? null;
+
   const useful = useMemo(() => {
     if (!lesson || isInPerson) return 0;
     const u = usefulDuration(lesson);
@@ -129,8 +172,11 @@ export default function LessonPage() {
   }, [lesson, isInPerson, detectedDuration]);
   const required = requiredSeconds(useful);
   const reachedHalf = useful > 0 && watched >= Math.max(1, required);
-  const canComplete = !isInPerson && (isAdmin || reachedHalf);
-  const completed = Boolean(progress?.completed);
+  const allVideosCompleted =
+    videoPlaylist.length > 1
+      ? videoCompletionStats.length > 0 && videoCompletionStats.every((v) => v.done)
+      : reachedHalf;
+  const canComplete = !isInPerson && (isAdmin || allVideosCompleted);
 
   /* ------------------------- persistência ------------------------- */
 
@@ -170,17 +216,27 @@ export default function LessonPage() {
 
   const onWatchedChange = useCallback(
     (s: number) => {
-      const prevForVid = watchedByVideoRef.current.get(safeVideoIndex) ?? 0;
+      const vidId = activeVideo?.id ?? 'primary';
+      const prevForVid = watchedByVideoRef.current[vidId] ?? 0;
       if (s > prevForVid) {
-        watchedByVideoRef.current.set(safeVideoIndex, s);
+        const nextMap = { ...watchedByVideoRef.current, [vidId]: s };
+        watchedByVideoRef.current = nextMap;
+        setWatchedByVideo(nextMap);
+        if (user && lessonId) {
+          try {
+            window.localStorage.setItem(`ad_emas_vid_prog_${user.id}_${lessonId}`, JSON.stringify(nextMap));
+          } catch {
+            // ignore storage errors
+          }
+        }
       }
       let totalAcrossVideos = 0;
-      for (const v of watchedByVideoRef.current.values()) totalAcrossVideos += v;
+      for (const v of Object.values(watchedByVideoRef.current)) totalAcrossVideos += v;
       const nextTotal = Math.max(watchedRef.current, totalAcrossVideos, s);
       watchedRef.current = nextTotal;
       setWatched(nextTotal);
     },
-    [safeVideoIndex],
+    [activeVideo?.id, user, lessonId],
   );
 
   /* ------------------------- concluir ------------------------- */
@@ -381,17 +437,36 @@ export default function LessonPage() {
                     }
                     startSeconds={activeVideo ? activeVideo.start_seconds : lesson.start_seconds}
                     endSeconds={activeVideo ? activeVideo.end_seconds : lesson.end_seconds}
-                    initialWatched={safeVideoIndex === 0 ? initialWatched : (watchedByVideoRef.current.get(safeVideoIndex) ?? 0)}
-                    maxWatched={useful > 0 ? useful : undefined}
+                    initialWatched={
+                      activeVideo
+                        ? (watchedByVideoRef.current[activeVideo.id] ?? (safeVideoIndex === 0 ? initialWatched : 0))
+                        : initialWatched
+                    }
+                    maxWatched={
+                      activeVideoStat && activeVideoStat.useful > 0
+                        ? activeVideoStat.useful
+                        : useful > 0
+                          ? useful
+                          : undefined
+                    }
                     onWatchedChange={onWatchedChange}
-                    onDuration={(d) => setDetectedDuration((prev) => (prev === d ? prev : d))}
+                    onDuration={(d) => {
+                      if (safeVideoIndex === 0) {
+                        setDetectedDuration((prev) => (prev === d ? prev : d));
+                      }
+                      if (activeVideo) {
+                        setDetectedByVideo((prev) =>
+                          prev[activeVideo.id] === d ? prev : { ...prev, [activeVideo.id]: d },
+                        );
+                      }
+                    }}
                   />
 
                   {videoPlaylist.length > 1 && (
                     <div className="card mt-3 p-3.5">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-                          Vídeos desta aula ({safeVideoIndex + 1}/{videoPlaylist.length})
+                          Vídeos desta aula ({completedVideosCount}/{videoPlaylist.length} concluídos)
                         </span>
                         {safeVideoIndex < videoPlaylist.length - 1 && (
                           <button
@@ -406,26 +481,47 @@ export default function LessonPage() {
                       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         {videoPlaylist.map((vid, idx) => {
                           const isCurrent = idx === safeVideoIndex;
-                          const vidDur = usefulDuration(vid);
+                          const stat = videoCompletionStats[idx];
+                          const isDone = Boolean(stat?.done);
+                          const vidDur = stat?.useful ?? usefulDuration(vid);
+
                           return (
                             <button
                               key={vid.id}
                               type="button"
                               onClick={() => setActiveVideoIndex(idx)}
-                              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
-                                isCurrent
-                                  ? 'border-sky-400/60 bg-sky-500/15 text-white'
-                                  : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:bg-white/[0.06]'
+                              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition-colors ${
+                                isDone
+                                  ? isCurrent
+                                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/50'
+                                    : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100 hover:border-emerald-400'
+                                  : isCurrent
+                                    ? 'border-sky-400/60 bg-sky-500/15 text-white'
+                                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:bg-white/[0.06]'
                               }`}
                             >
-                              <PlayCircle
-                                className={`h-4 w-4 shrink-0 ${isCurrent ? 'text-sky-300' : 'text-slate-400'}`}
-                              />
+                              {isDone ? (
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                              ) : (
+                                <PlayCircle
+                                  className={`h-4 w-4 shrink-0 ${isCurrent ? 'text-sky-300' : 'text-slate-400'}`}
+                                />
+                              )}
                               <div className="min-w-0 flex-1">
                                 <p className="truncate font-semibold">{vid.title}</p>
-                                {vidDur > 0 && (
-                                  <p className="text-[11px] text-slate-400">{formatSeconds(vidDur)}</p>
-                                )}
+                                <p
+                                  className={`text-[11px] ${
+                                    isDone ? 'font-medium text-emerald-300' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {isDone
+                                    ? 'Tempo concluído ✓'
+                                    : vidDur > 0
+                                      ? `${formatSeconds(stat?.watched ?? 0)} / ${formatSeconds(vidDur)}`
+                                      : isCurrent
+                                        ? 'Assistindo…'
+                                        : 'Pendente'}
+                                </p>
                               </div>
                             </button>
                           );
@@ -501,7 +597,16 @@ export default function LessonPage() {
                       Concluir aula
                     </button>
                   ) : (
-                    <button type="button" className="btn-secondary px-6 py-3" disabled title="Assista pelo menos 50% da aula">
+                    <button
+                      type="button"
+                      className="btn-secondary px-6 py-3"
+                      disabled
+                      title={
+                        videoPlaylist.length > 1
+                          ? 'Assista o tempo mínimo de todos os vídeos desta aula'
+                          : 'Assista pelo menos 50% da aula'
+                      }
+                    >
                       <Lock className="h-4 w-4" /> Concluir aula
                     </button>
                   )}
@@ -534,16 +639,33 @@ export default function LessonPage() {
                   </Alert>
                 ) : (
                   <div className="card mt-4 p-4">
-                    <ProgressBar
-                      size="sm"
-                      value={required > 0 ? (Math.min(watched, required) / required) * 100 : 100}
-                      label={isAdmin ? 'Tempo reproduzido (admin: conclusão sempre liberada)' : 'Progresso para liberar a conclusão (50%)'}
-                      detail={
-                        useful > 0
-                          ? `Você assistiu ${formatSeconds(watched)} de ${formatSeconds(useful)} — mínimo de ${formatSeconds(required)} para concluir.`
-                          : 'Aguardando o vídeo informar a duração…'
-                      }
-                    />
+                    {videoPlaylist.length > 1 ? (
+                      <ProgressBar
+                        size="sm"
+                        value={(completedVideosCount / videoPlaylist.length) * 100}
+                        label={
+                          isAdmin
+                            ? `Vídeos concluídos: ${completedVideosCount}/${videoPlaylist.length} (admin: conclusão sempre liberada)`
+                            : `Vídeos concluídos para liberar a conclusão da aula (${completedVideosCount}/${videoPlaylist.length})`
+                        }
+                        detail={
+                          activeVideoStat && activeVideoStat.useful > 0
+                            ? `Vídeo atual (${activeVideo?.title}): ${formatSeconds(activeVideoStat.watched)} de ${formatSeconds(activeVideoStat.useful)} — mínimo de ${formatSeconds(activeVideoStat.required)}.`
+                            : 'Assista o tempo mínimo de cada vídeo acima para liberar o botão Concluir aula.'
+                        }
+                      />
+                    ) : (
+                      <ProgressBar
+                        size="sm"
+                        value={required > 0 ? (Math.min(watched, required) / required) * 100 : 100}
+                        label={isAdmin ? 'Tempo reproduzido (admin: conclusão sempre liberada)' : 'Progresso para liberar a conclusão (50%)'}
+                        detail={
+                          useful > 0
+                            ? `Você assistiu ${formatSeconds(watched)} de ${formatSeconds(useful)} — mínimo de ${formatSeconds(required)} para concluir.`
+                            : 'Aguardando o vídeo informar a duração…'
+                        }
+                      />
+                    )}
                   </div>
                 ))}
 

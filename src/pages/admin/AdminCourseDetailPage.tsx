@@ -1680,14 +1680,14 @@ export default function AdminCourseDetailPage() {
                           }
                         />
                       </div>
-                      <div>
+                      <div className="sm:col-span-2">
                         <label className="label text-xs" htmlFor={`ev-url-${ev.id}`}>
                           Link do vídeo *
                         </label>
                         <input
                           id={`ev-url-${ev.id}`}
                           className="input"
-                          placeholder="https://www.youtube.com/watch?v=... ou Vimeo / .mp4"
+                          placeholder="https://www.youtube.com/watch?v=... ou link embed / Vimeo / .mp4"
                           value={ev.url}
                           onChange={(e) =>
                             setLessonForm((prev) => ({
@@ -1698,10 +1698,38 @@ export default function AdminCourseDetailPage() {
                             }))
                           }
                         />
+                        <div className="mt-2.5">
+                          {ev.url.trim() ? (
+                            <VideoPlayer
+                              url={ev.url}
+                              title={ev.title.trim() || `${lessonForm.title} — Vídeo ${idx + 2}`}
+                              startSeconds={parseOptionalInt(ev.start_seconds)}
+                              endSeconds={parseOptionalInt(ev.end_seconds)}
+                              onDuration={(d) => {
+                                setLessonForm((prev) => ({
+                                  ...prev,
+                                  extra_videos: prev.extra_videos.map((item, i) =>
+                                    i === idx && (!item.duration_seconds || item.duration_seconds === '0')
+                                      ? { ...item, duration_seconds: String(d) }
+                                      : item,
+                                  ),
+                                }));
+                              }}
+                            />
+                          ) : (
+                            <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-navy-950/60 px-4 py-4 text-xs text-slate-400">
+                              <PlaySquare className="h-4 w-4 text-sky-400" />
+                              Cole o link do vídeo acima para testar o preview antes de salvar.
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <div>
                         <label className="label text-xs" htmlFor={`ev-dur-${ev.id}`}>
-                          Duração (segundos)
+                          Duração (segundos){' '}
+                          <span className="text-sky-300">
+                            ({formatSeconds(parseOptionalInt(ev.duration_seconds) ?? 0)})
+                          </span>
                         </label>
                         <input
                           id={`ev-dur-${ev.id}`}
