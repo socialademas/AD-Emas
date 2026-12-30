@@ -83,7 +83,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
-  draggable = false,
+  draggable = true,
 }: {
   open: boolean;
   onClose: () => void;
