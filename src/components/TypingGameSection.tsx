@@ -233,7 +233,7 @@ const CANVAS_W = 860;
 const CANVAS_H = 520;
 const MAX_LIVES = 3;
 const MAX_EMP_CHARGES = 3;
-const EMP_RADIUS = 195;
+const EMP_RADIUS = 390;
 const SHIP_X = CANVAS_W / 2;
 const SHIP_Y = CANVAS_H - 42;
 
