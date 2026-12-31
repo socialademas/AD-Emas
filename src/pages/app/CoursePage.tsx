@@ -462,8 +462,8 @@ export default function CoursePage() {
                 const lockedByLessons = Boolean(
                   !isAdmin && courseExam.require_all_lessons && totals.total > 0 && totals.completed < totals.total,
                 );
-                return (
-                  <div className="card flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                const examCardInner = (
+                  <>
                     <div className="flex items-start gap-4">
                       <div
                         className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl ${bestExamAttempt?.passed
@@ -483,7 +483,9 @@ export default function CoursePage() {
                       </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-bold text-white">{courseExam.title}</h3>
+                          <h3 className="font-bold text-white transition-colors group-hover:text-sky-300">
+                            {courseExam.title}
+                          </h3>
                           {isAdmin && !courseExam.is_published && (
                             <span className="badge bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/35">Rascunho</span>
                           )}
@@ -509,11 +511,24 @@ export default function CoursePage() {
                         <Lock className="h-4 w-4" /> Bloqueada
                       </span>
                     ) : (
-                      <Link to={`/app/curso/${course.id}/prova`} className="btn-primary shrink-0">
+                      <span className="btn-primary shrink-0">
                         {bestExamAttempt ? 'Ver resultado / Refazer' : 'Fazer Prova'} <ChevronRight className="h-4 w-4" />
-                      </Link>
+                      </span>
                     )}
+                  </>
+                );
+
+                return lockedByLessons ? (
+                  <div className="card flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                    {examCardInner}
                   </div>
+                ) : (
+                  <Link
+                    to={`/app/curso/${course.id}/prova`}
+                    className="card group flex flex-col items-start justify-between gap-4 p-5 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-sky-400/45 hover:shadow-lg sm:flex-row sm:items-center"
+                  >
+                    {examCardInner}
+                  </Link>
                 );
               })()}
             </section>

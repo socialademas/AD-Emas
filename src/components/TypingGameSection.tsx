@@ -1334,10 +1334,14 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
       </div>
 
       {activeView === 'cards' ? (
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {/* Card 1: Treino Guiado de Posição dos Dedos */}
-          <article className="card group flex flex-col overflow-hidden transition-all hover:border-sky-400/45 hover:shadow-xl">
-            <div className="relative aspect-video overflow-hidden bg-navy-950">
+          <button
+            type="button"
+            onClick={() => setActiveView('tutor')}
+            className="card group flex cursor-pointer flex-col overflow-hidden text-left transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-sky-400/50 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          >
+            <div className="relative aspect-video w-full overflow-hidden bg-navy-950">
               <img
                 src={assetUrl('/images/game-finger-tutor.jpg')}
                 alt="Capa do Treino Guiado de Posição dos Dedos no teclado"
@@ -1347,36 +1351,38 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-900/90 via-navy-900/20 to-transparent" />
               <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
                 <span className="badge bg-navy-950/85 text-sky-300 ring-1 ring-sky-400/40 backdrop-blur-sm">
-                  <Hand className="h-3 w-3" /> 5 Lições Guiadas
+                  <Hand className="h-3 w-3" /> 5 Lições
                 </span>
                 <span className="badge bg-navy-950/85 text-emerald-300 ring-1 ring-emerald-400/35 backdrop-blur-sm">
-                  Teclado ABNT2
+                  ABNT2
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-1 flex-col p-5">
-              <h3 className="text-lg font-bold text-white">Posição dos Dedos</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
-                Aprenda a digitar sem olhar para o teclado usando a posição correta de cada dedo nas teclas guia{' '}
+            <div className="flex flex-1 flex-col p-4 sm:p-5">
+              <h3 className="text-base font-bold text-white transition-colors group-hover:text-sky-300 sm:text-lg">
+                Posição dos Dedos
+              </h3>
+              <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
+                Aprenda a digitar sem olhar para o teclado usando a posição correta nas teclas guia{' '}
                 <strong className="text-sky-300">F</strong> e <strong className="text-sky-300">J</strong>, com mapa
                 colorido das mãos em tempo real.
               </p>
               <div className="mt-auto pt-4">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('tutor')}
-                  className="btn-primary w-full justify-center"
-                >
-                  <Keyboard className="h-4 w-4" /> Começar treino guiado
-                </button>
+                <span className="btn-primary w-full justify-center">
+                  <Keyboard className="h-4 w-4" /> Começar treino
+                </span>
               </div>
             </div>
-          </article>
+          </button>
 
           {/* Card 2: Jogo Defesa de Digitação + Ranking */}
-          <article className="card group flex flex-col overflow-hidden transition-all hover:border-sky-400/45 hover:shadow-xl">
-            <div className="relative aspect-video overflow-hidden bg-navy-950">
+          <button
+            type="button"
+            onClick={() => setActiveView('game')}
+            className="card group flex cursor-pointer flex-col overflow-hidden text-left transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-sky-400/50 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          >
+            <div className="relative aspect-video w-full overflow-hidden bg-navy-950">
               <img
                 src={assetUrl('/images/game-typing-defense.jpg')}
                 alt="Capa do Jogo Defesa de Digitação Espacial"
@@ -1386,38 +1392,36 @@ export default function TypingGameSection({ courseId, userId }: TypingGameSectio
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-900/90 via-navy-900/20 to-transparent" />
               <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
                 <span className="badge bg-navy-950/85 text-amber-300 ring-1 ring-amber-400/40 backdrop-blur-sm">
-                  <Trophy className="h-3 w-3" /> Ranking da Turma
+                  <Trophy className="h-3 w-3" /> Ranking
                 </span>
                 <span className="badge bg-navy-950/85 text-sky-300 ring-1 ring-sky-400/40 backdrop-blur-sm">
                   Arcade · PPM
                 </span>
               </div>
               {myRankEntry && (
-                <div className="absolute bottom-3 right-3">
+                <div className="absolute bottom-2.5 right-2.5">
                   <span className="badge bg-navy-950/90 text-amber-200 ring-1 ring-amber-400/45 backdrop-blur-sm">
-                    Seu recorde: #{myRankEntry.rank_position} · {myRankEntry.best_score.toLocaleString('pt-BR')} pts
+                    #{myRankEntry.rank_position} · {myRankEntry.best_score.toLocaleString('pt-BR')} pts
                   </span>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-1 flex-col p-5">
-              <h3 className="text-lg font-bold text-white">Defesa de Digitação</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
-                Destrua as palavras espaciais antes que alcancem sua nave, faça combos de velocidade e registre sua
-                pontuação automaticamente no <strong className="text-amber-300">Ranking da Turma</strong>!
+            <div className="flex flex-1 flex-col p-4 sm:p-5">
+              <h3 className="text-base font-bold text-white transition-colors group-hover:text-sky-300 sm:text-lg">
+                Defesa de Digitação
+              </h3>
+              <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
+                Destrua as palavras espaciais que avançam para sua nave, enfrente Chefões e suba no{' '}
+                <strong className="text-amber-300">Ranking da Turma</strong>!
               </p>
               <div className="mt-auto pt-4">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('game')}
-                  className="btn-primary w-full justify-center"
-                >
+                <span className="btn-primary w-full justify-center">
                   <Play className="h-4 w-4" /> Jogar e ver ranking
-                </button>
+                </span>
               </div>
             </div>
-          </article>
+          </button>
         </div>
       ) : activeView === 'tutor' ? (
         <TypingTutorPanel userId={userId} />

@@ -62,19 +62,26 @@ export default function GamesAnnouncementModal({ open, onClose, onGoToGames }: G
 
         <div className="grid gap-4 sm:grid-cols-2">
           {/* Novidade 1: Posição dos Dedos */}
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-navy-950/60">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onGoToGames?.();
+            }}
+            className="group cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-navy-950/60 text-left transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-sky-400/50"
+          >
             <div className="relative aspect-video overflow-hidden bg-navy-950">
               <img
                 src={assetUrl('/images/game-finger-tutor.jpg')}
                 alt="Capa do Treino Guiado de Posição dos Dedos"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
               <span className="badge absolute left-2.5 top-2.5 bg-navy-950/85 text-sky-300 ring-1 ring-sky-400/40 backdrop-blur-sm">
                 <Hand className="h-3 w-3" /> Treino Guiado
               </span>
             </div>
             <div className="p-3.5">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
+              <h3 className="flex items-center gap-1.5 text-sm font-bold text-white transition-colors group-hover:text-sky-300">
                 <Keyboard className="h-4 w-4 text-sky-400" /> Posição dos Dedos
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
@@ -83,22 +90,29 @@ export default function GamesAnnouncementModal({ open, onClose, onGoToGames }: G
                 <strong>J</strong>.
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Novidade 2: Defesa de Digitação */}
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-navy-950/60">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onGoToGames?.();
+            }}
+            className="group cursor-pointer overflow-hidden rounded-2xl border border-white/10 bg-navy-950/60 text-left transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-sky-400/50"
+          >
             <div className="relative aspect-video overflow-hidden bg-navy-950">
               <img
                 src={assetUrl('/images/game-typing-defense.jpg')}
                 alt="Capa do Jogo Defesa de Digitação"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
               <span className="badge absolute left-2.5 top-2.5 bg-navy-950/85 text-amber-300 ring-1 ring-amber-400/40 backdrop-blur-sm">
                 <Trophy className="h-3 w-3" /> Ranking da Turma
               </span>
             </div>
             <div className="p-3.5">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
+              <h3 className="flex items-center gap-1.5 text-sm font-bold text-white transition-colors group-hover:text-sky-300">
                 <Zap className="h-4 w-4 text-amber-400" /> Defesa de Digitação
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
@@ -106,7 +120,7 @@ export default function GamesAnnouncementModal({ open, onClose, onGoToGames }: G
                 partir da Onda 4, use <strong>3 Pulsos EMP</strong> e suba no <strong>Ranking da Turma</strong>!
               </p>
             </div>
-          </div>
+          </button>
         </div>
 
         <p className="text-center text-xs text-slate-400">

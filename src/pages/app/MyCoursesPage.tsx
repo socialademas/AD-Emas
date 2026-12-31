@@ -182,11 +182,12 @@ export default function MyCoursesPage() {
               )}
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {approvedList.map((c) => (
-                  <div
+                  <Link
                     key={c.id}
-                    className="card group flex flex-col overflow-hidden transition-[transform,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-sky-400/40"
+                    to={`/app/curso/${c.id}`}
+                    className="card group flex flex-col overflow-hidden transition-[transform,border-color,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:border-sky-400/45 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
                   >
-                    <Link to={`/app/curso/${c.id}`} className="relative aspect-video overflow-hidden bg-navy-950">
+                    <div className="relative aspect-video overflow-hidden bg-navy-950">
                       {c.thumbnail_url ? (
                         <img
                           src={assetUrl(c.thumbnail_url)}
@@ -215,11 +216,11 @@ export default function MyCoursesPage() {
                           <span className="badge bg-navy-900/80 text-slate-300 ring-1 ring-white/15">Não matriculado</span>
                         )}
                       </div>
-                    </Link>
+                    </div>
                     <div className="flex flex-1 flex-col p-5">
-                      <Link to={`/app/curso/${c.id}`} className="text-lg font-bold leading-snug hover:text-sky-300">
+                      <span className="text-lg font-bold leading-snug text-white transition-colors group-hover:text-sky-300">
                         {c.title}
-                      </Link>
+                      </span>
                       {c.instructor_name && (
                         <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-300">
                           <GraduationCap className="h-4 w-4 text-sky-400" /> Instrutor: {c.instructor_name}
@@ -232,12 +233,12 @@ export default function MyCoursesPage() {
                           label="Evolução do curso"
                           detail={`${c.completed} de ${c.total} aulas concluídas`}
                         />
-                        <Link to={`/app/curso/${c.id}`} className="btn-primary mt-4 w-full">
+                        <span className="btn-primary mt-4 w-full">
                           {c.completed > 0 ? 'Continuar curso' : 'Acessar curso'} <ChevronRight className="h-4 w-4" />
-                        </Link>
+                        </span>
                       </div>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </section>
